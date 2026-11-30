@@ -19,12 +19,18 @@ export function ClientTable({ clients, onEdit, onDelete, onSaveJourney, editingI
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [journeyClient, setJourneyClient] = useState<Client | null>(null);
   const [clientToDelete, setClientToDelete] = useState<Client | null>(null);
+  const [expandedClientId, setExpandedClientId] = useState<string | null>(null);
 
   const handleConfirmDelete = () => {
     if (clientToDelete) {
       onDelete(clientToDelete.id);
       setClientToDelete(null);
     }
+  };
+
+  const handleEdit = (client: Client) => {
+    setExpandedClientId(client.id);
+    onEdit(client);
   };
 
   if (!clients.length) {
@@ -37,17 +43,13 @@ export function ClientTable({ clients, onEdit, onDelete, onSaveJourney, editingI
         <thead>
           <tr>
             <th>Empresa</th>
-            <th>Responsável</th>
             <th>Status</th>
-            <th>Segmento</th>
-            <th>Próximo pagamento</th>
-            <th>Próxima etapa</th>
-            <th>Ações</th>
           </tr>
         </thead>
 
         <tbody>
           {clients.map((client) => {
+            const isExpanded = expandedClientId === client.id || editingId === client.id;
             const pendingPayments = client.payments.filter((payment) => !payment.paid);
             const nextPayment = pendingPayments
               .slice()
@@ -60,52 +62,86 @@ export function ClientTable({ clients, onEdit, onDelete, onSaveJourney, editingI
                   <button
                     type="button"
                     className="btn btn--ghost client-table__name-trigger"
-                    onClick={() => setJourneyClient(client)}
+                    aria-expanded={isExpanded}
+                    aria-controls={isExpanded ? `client-details-${client.id}` : undefined}
+                    aria-label={`${client.companyName}: ${isExpanded ? 'ocultar' : 'ver'} detalhes`}
+                    onClick={() => setExpandedClientId((current) => (current === client.id ? null : client.id))}
                   >
                     {client.companyName}
                   </button>
                 </td>
-                <td>{client.responsible}</td>
                 <td>
                   <span className={`status-badge status-badge--${getClientStatusKey(client)}`}>
                     {getClientStatusLabel(client)}
                   </span>
                 </td>
-                <td>{client.segment || '—'}</td>
-                <td>
-                  {nextPayment ? (
-                    <button
-                      type="button"
-                      className="btn btn--ghost payment-table__trigger"
-                      onClick={() => setSelectedClient(client)}
-                    >
-                      {formatDate(nextPayment.dueDate)} • R${' '}
-                      {nextPayment.value.toFixed(2)}
-                    </button>
-                  ) : (
-                    '—'
-                  )}
-                </td>
-                <td>
-                  <span className="status-badge status-badge--waiting-entry">
-                    {getJourneyStatusLabel(client.journey)}
-                  </span>
-                </td>
-                <td>
-                  <div className="table-actions">
-                    <button type="button" className="btn btn--ghost" onClick={() => onEdit(client)}>
-                      Editar
-                    </button>
-                    <button type="button" className="btn btn--danger" onClick={() => setClientToDelete(client)}>
-                      Excluir
-                    </button>
-                  </div>
-                </td>
               </tr>
-              {editingId === client.id && renderEditor ? (
-                <tr className="client-table__editor-row">
-                  <td colSpan={7} className="client-table__editor-cell">
-                    {renderEditor()}
+              {isExpanded ? (
+                <tr className="client-table__details-row">
+                  <td colSpan={2} className="client-table__details-cell">
+                    <div className="client-table__details" id={`client-details-${client.id}`}>
+                      <div className="client-table__details-grid">
+                        <div className="client-table__detail">
+                          <span>Responsável</span>
+                          <strong>{client.responsible || '—'}</strong>
+                        </div>
+                        <div className="client-table__detail">
+                          <span>WhatsApp</span>
+                          <strong>{client.whatsapp || '—'}</strong>
+                        </div>
+                        <div className="client-table__detail">
+                          <span>E-mail</span>
+                          <strong>{client.email || '—'}</strong>
+                        </div>
+                        <div className="client-table__detail">
+                          <span>Endereço</span>
+                          <strong>{client.address || '—'}</strong>
+                        </div>
+                        <div className="client-table__detail">
+                          <span>Segmento</span>
+                          <strong>{client.segment || '—'}</strong>
+                        </div>
+                        <div className="client-table__detail">
+                          <span>Próxima etapa</span>
+                          <strong>{getJourneyStatusLabel(client.journey)}</strong>
+                        </div>
+                        <div className="client-table__detail client-table__detail--full">
+                          <span>Observações</span>
+                          <strong>{client.observations || '—'}</strong>
+                        </div>
+                        <div className="client-table__detail client-table__detail--full">
+                          <span>Próximo pagamento</span>
+                          {nextPayment ? (
+                            <button
+                              type="button"
+                              className="btn btn--ghost payment-table__trigger"
+                              onClick={() => setSelectedClient(client)}
+                            >
+                              {formatDate(nextPayment.dueDate)} • R$ {nextPayment.value.toFixed(2)}
+                            </button>
+                          ) : (
+                            <strong>Não há pagamentos pendentes</strong>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="table-actions">
+                        <button type="button" className="btn btn--secondary" onClick={() => setJourneyClient(client)}>
+                          Ver andamento
+                        </button>
+                        <button type="button" className="btn btn--secondary" onClick={() => setSelectedClient(client)}>
+                          Pagamentos
+                        </button>
+                        <button type="button" className="btn btn--ghost" onClick={() => handleEdit(client)}>
+                          Editar
+                        </button>
+                        <button type="button" className="btn btn--danger" onClick={() => setClientToDelete(client)}>
+                          Excluir
+                        </button>
+                      </div>
+
+                      {editingId === client.id && renderEditor ? renderEditor() : null}
+                    </div>
                   </td>
                 </tr>
               ) : null}
@@ -139,7 +175,7 @@ export function ClientTable({ clients, onEdit, onDelete, onSaveJourney, editingI
         client={journeyClient}
         onClose={() => setJourneyClient(null)}
         onSave={onSaveJourney}
-        onEditClient={onEdit}
+        onEditClient={handleEdit}
       />
     </div>
   );
