@@ -32,12 +32,26 @@ export function getForecastStatus(month: string, startedAtMonth: string, previou
   return previousMonthPaid ? 'validated' : 'projection';
 }
 
+export function isUnpayableProjection(
+  forecastStatus: string | null,
+  paid: boolean,
+  paymentMonth: string | null,
+  currentMonth: string,
+): boolean {
+  return forecastStatus === 'projection' && !paid && Boolean(paymentMonth && paymentMonth > currentMonth);
+}
+
+export function getNextMonthForecastStatus(previousMonthPaid: boolean): 'validated' | 'projection' {
+  return previousMonthPaid ? 'validated' : 'projection';
+}
+
 export function shouldSuspendForMissingPayment(
   startedAtMonth: string,
   previousMonth: string,
   previousMonthPaid: boolean,
+  currentMonthPaid = false,
 ): boolean {
-  return previousMonth >= startedAtMonth && !previousMonthPaid;
+  return previousMonth >= startedAtMonth && !previousMonthPaid && !currentMonthPaid;
 }
 
 export function getClientSuspensionReason(
@@ -51,13 +65,19 @@ export function getClientSuspensionReason(
   return clientStatus === 'active' ? null : 'client_inactive';
 }
 
-export function shouldReactivateForLatePayment(
+export function shouldReactivateAfterRecentPayment(
   contractStatus: string,
   suspendedReason: string | null,
   paidMonth: string,
   previousMonth: string,
+  currentMonth: string,
 ): boolean {
-  return contractStatus === 'inactive' && suspendedReason === 'nonpayment' && paidMonth === previousMonth;
+  return (
+    contractStatus === 'inactive' &&
+    suspendedReason === 'nonpayment' &&
+    paidMonth >= previousMonth &&
+    paidMonth <= currentMonth
+  );
 }
 
 export function getPaymentValue(

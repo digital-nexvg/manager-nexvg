@@ -27,7 +27,7 @@ Este diretório contém a estrutura inicial do backend do projeto com:
 
 ## Mensalidades recorrentes
 
-A migração `20261130190000_add_recurring_contracts` adiciona contratos e estados de previsão sem apagar pagamentos existentes. Contratos inferidos do histórico são criados como `needs_review`; revise os valores promocional e fixo na tela Financeiro antes de confirmar cada contrato. A geração de previsões vai até dezembro de 2027, e uma cobrança projetada só fica validada após o pagamento da competência anterior.
+A migração `20261130190000_add_recurring_contracts` adiciona contratos e estados de previsão sem apagar pagamentos existentes. Contratos inferidos do histórico são criados como `needs_review`; revise os valores promocional e fixo na tela Financeiro antes de confirmar cada contrato. A geração de previsões vai até dezembro de 2027. A competência atual pode ser paga mesmo sem validação anterior; esse pagamento valida somente a competência seguinte, enquanto projeções futuras continuam bloqueadas até serem validadas.
 
 Antes de aplicar a migração em produção, faça backup do banco e revise a lista de contratos legados que será inferida. O deploy do backend executa `prisma migrate deploy` no `prestart`.
 

@@ -4,10 +4,12 @@ import {
   getClientSuspensionReason,
   getForecastStatus,
   getNextCompetence,
+  getNextMonthForecastStatus,
   getPaymentValue,
   getPreviousCompetence,
+  isUnpayableProjection,
   listCompetences,
-  shouldReactivateForLatePayment,
+  shouldReactivateAfterRecentPayment,
   shouldSuspendForMissingPayment,
 } from './recurringBillingRules';
 
@@ -23,9 +25,15 @@ test('only a paid preceding competence validates the next month', () => {
   assert.equal(getForecastStatus('2026-11', '2026-11', false), 'initial');
   assert.equal(getForecastStatus('2026-12', '2026-11', true), 'validated');
   assert.equal(getForecastStatus('2026-12', '2026-11', false), 'projection');
+  assert.equal(getForecastStatus('2027-01', '2026-11', false), 'projection');
+  assert.equal(getNextMonthForecastStatus(true), 'validated');
+  assert.equal(getNextMonthForecastStatus(false), 'projection');
   assert.equal(shouldSuspendForMissingPayment('2026-11', '2026-10', false), false);
   assert.equal(shouldSuspendForMissingPayment('2026-11', '2026-11', false), true);
   assert.equal(shouldSuspendForMissingPayment('2026-11', '2026-11', true), false);
+  assert.equal(shouldSuspendForMissingPayment('2026-11', '2026-10', false, true), false);
+  assert.equal(isUnpayableProjection('projection', false, '2026-11', '2026-11'), false);
+  assert.equal(isUnpayableProjection('projection', false, '2026-12', '2026-11'), true);
 });
 
 test('late payments use fixed price and timely payments use promotional price', () => {
@@ -34,10 +42,12 @@ test('late payments use fixed price and timely payments use promotional price', 
   assert.equal(getPaymentValue(false, null, '2026-11-15', 80, 100, 75), 80);
 });
 
-test('only the missed preceding competence can reactivate a nonpayment suspension', () => {
-  assert.equal(shouldReactivateForLatePayment('inactive', 'nonpayment', '2026-12', '2026-12'), true);
-  assert.equal(shouldReactivateForLatePayment('inactive', 'nonpayment', '2026-11', '2026-12'), false);
-  assert.equal(shouldReactivateForLatePayment('inactive', 'client_inactive', '2026-12', '2026-12'), false);
+test('a recent paid competence can reactivate a nonpayment suspension', () => {
+  assert.equal(shouldReactivateAfterRecentPayment('inactive', 'nonpayment', '2026-12', '2026-12', '2027-01'), true);
+  assert.equal(shouldReactivateAfterRecentPayment('inactive', 'nonpayment', '2027-01', '2026-12', '2027-01'), true);
+  assert.equal(shouldReactivateAfterRecentPayment('inactive', 'nonpayment', '2027-02', '2026-12', '2027-01'), false);
+  assert.equal(shouldReactivateAfterRecentPayment('inactive', 'nonpayment', '2026-11', '2026-12', '2027-01'), false);
+  assert.equal(shouldReactivateAfterRecentPayment('inactive', 'client_inactive', '2026-12', '2026-12', '2027-01'), false);
 });
 
 test('cancellation and inactive status suspend contract continuity', () => {

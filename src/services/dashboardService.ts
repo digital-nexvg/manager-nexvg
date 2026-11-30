@@ -157,12 +157,16 @@ function computeMonthFinancials(
   monthDate: Date,
 ) {
   const monthKey = getMonthKey(monthDate);
+  const currentMonthKey = getMonthKey(new Date());
   const isBillableInSelectedMonth = (payment: PaymentWithClient) => {
     if (!isMonthlyPayment(payment)) {
       return true;
     }
 
-    return payment.paid || payment.forecastStatus !== 'projection';
+    const paymentMonth = payment.month || getMonthKey(parseDateOnly(payment.dueDate));
+    const isFutureProjection = payment.forecastStatus === 'projection' && paymentMonth > currentMonthKey;
+
+    return payment.paid || !isFutureProjection;
   };
   const billingMonthPayments = payments.filter(
     (payment) => isPaymentInDueMonth(payment, monthKey) && isBillableInSelectedMonth(payment),
@@ -205,8 +209,8 @@ function computeMonthFinancials(
   const monthlyPotentialValue = activeContractsForMonth.reduce((sum, item) => sum + (item.rate?.fixedValue ?? 0), 0);
   const validatedMonthlyPayments = payments.filter(
     (payment) =>
+      isMonthlyPayment(payment) &&
       payment.month === monthKey &&
-      payment.recurringContractId &&
       payment.forecastStatus === 'validated',
   );
   const validatedForecastValue = validatedMonthlyPayments.reduce(
