@@ -110,25 +110,30 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
               {!currentMonthGroup && !showAllMonths ? (
                 <p className="empty-state">Nenhuma cobrança em {formatMonth(currentMonthKey)}.</p>
               ) : null}
-              {visibleGroups.map((group) => (
-                <section key={group.key} className="payment-month">
+              {visibleGroups.map((group) => {
+                const isDetailsVisible = group.payments.length === 1 || selectedMonth === group.key;
+
+                return (
+                  <section key={group.key} className="payment-month">
                   <div className="payment-month__summary">
                     <div>
                       <strong>{formatMonth(group.key)}</strong>
                       <span>{group.payments.length} {group.payments.length === 1 ? 'cobrança' : 'cobranças'}</span>
                     </div>
                     <strong className="payment-month__total">Total do mês: {formatCurrency(group.total)}</strong>
-                    <button
-                      type="button"
-                      className="btn btn--secondary btn--small"
-                      aria-expanded={selectedMonth === group.key}
-                      onClick={() => setSelectedMonth((current) => (current === group.key ? null : group.key))}
-                    >
-                      {selectedMonth === group.key ? 'Ocultar detalhes' : 'Ver detalhes'}
-                    </button>
+                    {group.payments.length > 1 ? (
+                      <button
+                        type="button"
+                        className="btn btn--secondary btn--small"
+                        aria-expanded={isDetailsVisible}
+                        onClick={() => setSelectedMonth((current) => (current === group.key ? null : group.key))}
+                      >
+                        {isDetailsVisible ? 'Ocultar detalhes' : 'Ver detalhes'}
+                      </button>
+                    ) : null}
                   </div>
 
-                  {selectedMonth === group.key ? (
+                  {isDetailsVisible ? (
                     <div className="payment-list__rows">
                       {group.payments.map((payment) => {
                         const status = getStatus(payment);
@@ -214,8 +219,9 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
                       })}
                     </div>
                   ) : null}
-                </section>
-              ))}
+                  </section>
+                );
+              })}
 
               {otherMonthGroups.length ? (
                 <button
