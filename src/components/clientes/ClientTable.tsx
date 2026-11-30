@@ -41,7 +41,7 @@ export function ClientTable({ clients, onEdit, onDelete, onSaveJourney, editingI
     <div className="client-table-wrapper">
       <table className="client-table">
         <thead>
-          <tr className="client-table__summary-row">
+          <tr>
             <th>Empresa</th>
             <th>Status</th>
           </tr>
@@ -57,7 +57,7 @@ export function ClientTable({ clients, onEdit, onDelete, onSaveJourney, editingI
 
             return (
               <Fragment key={client.id}>
-              <tr>
+              <tr className="client-table__summary-row">
                 <td>
                   <button
                     type="button"
