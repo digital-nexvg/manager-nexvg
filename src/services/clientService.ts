@@ -50,6 +50,7 @@ function normalizeClient(client: Partial<Client> & { id?: string }): Client {
       paymentDate: payment.paymentDate ?? '',
       month: payment.month ?? '',
       createdMonth: payment.createdMonth ?? '',
+      structureGroupId: payment.structureGroupId,
       paid: Boolean(payment.paid),
       status: payment.status ?? (payment.paid ? 'paid' : 'pending'),
       recurringContractId: payment.recurringContractId,

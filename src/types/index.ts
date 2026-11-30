@@ -26,6 +26,7 @@ export type Payment = {
   paymentDate?: string;
   month?: string;
   createdMonth?: string;
+  structureGroupId?: string;
   paid: boolean;
   status?: PaymentStatus;
   recurringContractId?: string;

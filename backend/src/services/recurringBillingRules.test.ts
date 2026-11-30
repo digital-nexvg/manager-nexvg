@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  getCompletedStructureCompetences,
   getClientSuspensionReason,
   getForecastStatus,
   getNextCompetence,
@@ -40,6 +41,86 @@ test('late payments use fixed price and timely payments use promotional price', 
   assert.equal(getPaymentValue(true, '2026-11-10', '2026-11-15', 80, 100, 75), 80);
   assert.equal(getPaymentValue(true, '2026-11-16', '2026-11-15', 80, 100, 75), 100);
   assert.equal(getPaymentValue(false, null, '2026-11-15', 80, 100, 75), 80);
+});
+
+test('a structure validates continuity only after every installment is paid', () => {
+  const installments = [
+    {
+      clientId: 'client-1',
+      description: 'Cobrança da estrutura 1',
+      structureGroupId: 'structure-1',
+      createdMonth: '2026-11',
+      month: '2026-11',
+      dueDate: '2026-11-10',
+      paymentDate: '2026-11-10',
+      paid: true,
+    },
+    {
+      clientId: 'client-1',
+      description: 'Cobrança da estrutura 2',
+      structureGroupId: 'structure-1',
+      createdMonth: '2026-11',
+      month: '2026-11',
+      dueDate: '2026-11-20',
+      paymentDate: null,
+      paid: false,
+    },
+  ];
+
+  assert.deepEqual(getCompletedStructureCompetences(installments), new Set());
+
+  installments[1].paid = true;
+  installments[1].paymentDate = '2026-11-21';
+  const completedCompetences = getCompletedStructureCompetences(installments);
+  assert.equal(completedCompetences.has('client-1::2026-11'), true);
+  assert.equal(getNextCompetence('2026-11'), '2026-12');
+  assert.equal(getNextMonthForecastStatus(completedCompetences.has('client-1::2026-11')), 'validated');
+  assert.equal(getNextMonthForecastStatus(completedCompetences.has('client-1::2026-12')), 'projection');
+});
+
+test('separate structure schedules for one client complete independently', () => {
+  const completedCompetences = getCompletedStructureCompetences([
+    {
+      clientId: 'client-1',
+      description: 'Cobrança da estrutura 1',
+      structureGroupId: 'completed-structure',
+      createdMonth: '2026-11',
+      month: '2026-11',
+      dueDate: '2026-11-10',
+      paymentDate: '2026-11-10',
+      paid: true,
+    },
+    {
+      clientId: 'client-1',
+      description: 'Cobrança da estrutura 1',
+      structureGroupId: 'pending-structure',
+      createdMonth: '2026-11',
+      month: '2026-11',
+      dueDate: '2026-11-20',
+      paymentDate: null,
+      paid: false,
+    },
+  ]);
+
+  assert.equal(completedCompetences.has('client-1::2026-11'), true);
+});
+
+test('a structure completed in December validates January across the year boundary', () => {
+  const completedCompetences = getCompletedStructureCompetences([
+    {
+      clientId: 'client-1',
+      description: 'Cobrança da estrutura 1',
+      createdMonth: '2026-11',
+      month: '2026-11',
+      dueDate: '2026-11-30',
+      paymentDate: '2026-12-02',
+      paid: true,
+    },
+  ]);
+
+  assert.equal(completedCompetences.has('client-1::2026-12'), true);
+  assert.equal(getNextCompetence('2026-12'), '2027-01');
+  assert.equal(getNextMonthForecastStatus(completedCompetences.has('client-1::2026-12')), 'validated');
 });
 
 test('a recent paid competence can reactivate a nonpayment suspension', () => {

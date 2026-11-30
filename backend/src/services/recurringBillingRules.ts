@@ -1,5 +1,16 @@
 export type ForecastStatus = 'initial' | 'projection' | 'validated';
 
+export type StructureInstallment = {
+  clientId: string;
+  description: string;
+  structureGroupId?: string | null;
+  createdMonth: string | null;
+  month: string | null;
+  dueDate: string | null;
+  paymentDate: string | null;
+  paid: boolean;
+};
+
 export function getNextCompetence(month: string): string {
   const [year, value] = month.split('-').map(Number);
   const date = new Date(Date.UTC(year, value, 1));
@@ -43,6 +54,50 @@ export function isUnpayableProjection(
 
 export function getNextMonthForecastStatus(previousMonthPaid: boolean): 'validated' | 'projection' {
   return previousMonthPaid ? 'validated' : 'projection';
+}
+
+export function getCompletedStructureCompetences(payments: StructureInstallment[]): Set<string> {
+  const groups = new Map<string, { clientId: string; installments: StructureInstallment[] }>();
+
+  for (const payment of payments) {
+    if (!payment.description.startsWith('Cobrança da estrutura')) {
+      continue;
+    }
+
+    const key = payment.structureGroupId
+      ? `${payment.clientId}::group::${payment.structureGroupId}`
+      : `${payment.clientId}::legacy::${payment.createdMonth ?? 'sem-competencia-inicial'}`;
+    const group = groups.get(key);
+    if (group) {
+      group.installments.push(payment);
+    } else {
+      groups.set(key, { clientId: payment.clientId, installments: [payment] });
+    }
+  }
+
+  const completedCompetences = new Set<string>();
+
+  for (const { clientId, installments } of groups.values()) {
+    if (!installments.length || !installments.every((installment) => installment.paid)) {
+      continue;
+    }
+
+    const completionMonth = installments.reduce<string | null>((latestMonth, installment) => {
+      const month =
+        installment.paymentDate?.slice(0, 7) ||
+        installment.dueDate?.slice(0, 7) ||
+        installment.month ||
+        installment.createdMonth;
+
+      return month && (!latestMonth || month > latestMonth) ? month : latestMonth;
+    }, null);
+
+    if (completionMonth) {
+      completedCompetences.add(`${clientId}::${completionMonth}`);
+    }
+  }
+
+  return completedCompetences;
 }
 
 export function shouldSuspendForMissingPayment(

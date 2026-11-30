@@ -69,6 +69,7 @@ model Payment {
   dueDate       DateTime?
   month         String?
   createdMonth  String?
+  structureGroupId String?
   paymentDate   DateTime?
   paid          Boolean   @default(false)
   status        String?   @default("pending")
@@ -82,6 +83,7 @@ model Payment {
   recurringContract RecurringContract? @relation(fields: [recurringContractId], references: [id], onDelete: SetNull)
 
   @@unique([recurringContractId, month])
+  @@index([structureGroupId])
   @@map("payments")
 }
 

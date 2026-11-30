@@ -122,6 +122,7 @@ export function PagamentosPage() {
     const contractMonth = getMonthKeyFromDateValue(startDate);
     const isResource = paymentMode === 'resource';
     const resourceLabel = resourceName.trim();
+    const structureGroupId = isResource ? undefined : generateId();
 
     const payments: Payment[] = scheduleDates.map((date, index) => ({
       id: generateId(),
@@ -133,6 +134,7 @@ export function PagamentosPage() {
       dueDate: date,
       month: date.slice(0, 7),
       createdMonth: contractMonth,
+      structureGroupId,
       paymentDate: '',
       paid: false,
     }));
