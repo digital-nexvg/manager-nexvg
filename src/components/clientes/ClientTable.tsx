@@ -41,7 +41,7 @@ export function ClientTable({ clients, onEdit, onDelete, onSaveJourney, editingI
     <div className="client-table-wrapper">
       <table className="client-table">
         <thead>
-          <tr>
+          <tr className="client-table__summary-row">
             <th>Empresa</th>
             <th>Status</th>
           </tr>

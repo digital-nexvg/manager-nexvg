@@ -1526,7 +1526,7 @@
 }
 
 .client-table__name-trigger {
-  width: 100%;
+  width: auto;
   justify-content: flex-start;
   text-align: left;
   font-weight: 700;
@@ -3024,6 +3024,39 @@ body {
   .client-table td:nth-child(6)::before { content: 'Próxima etapa'; }
   .client-table td:nth-child(7)::before { content: none; }
 
+  .client-table__summary-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .client-table__summary-row td {
+    width: auto;
+    padding: 8px 0;
+    border-bottom: 0;
+  }
+
+  .client-table__summary-row td:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .client-table__summary-row td:first-child::before {
+    content: none;
+  }
+
+  .client-table__summary-row td:nth-child(2)::before {
+    content: 'Status';
+  }
+
+  .client-table__summary-row .client-table__name-trigger {
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
   .client-table td.client-table__editor-cell {
     display: block;
     padding: 0;
@@ -3051,7 +3084,6 @@ body {
   }
 
   .client-table__name-trigger {
-    width: auto;
     justify-content: flex-start;
     text-align: left;
   }
