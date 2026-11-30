@@ -3024,7 +3024,7 @@ body {
   .client-table td:nth-child(6)::before { content: 'Próxima etapa'; }
   .client-table td:nth-child(7)::before { content: none; }
 
-  .client-table__summary-row {
+  .client-table tr.client-table__summary-row {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -3039,6 +3039,10 @@ body {
   .client-table__summary-row td:first-child {
     flex: 1 1 auto;
     min-width: 0;
+  }
+
+  .client-table__summary-row td:nth-child(2) {
+    flex: 0 0 auto;
   }
 
   .client-table__summary-row td:first-child::before {
