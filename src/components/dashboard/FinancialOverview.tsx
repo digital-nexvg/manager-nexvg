@@ -6,6 +6,8 @@ import type { FinancialLineChartSeries } from './FinancialLineChart';
 
 const SERIES_CONFIG = [
   { key: 'faturamento', label: 'Faturamento', color: '#4f8cff' },
+  { key: 'mensalidadesPrevistas', label: 'Mensalidades previstas', color: '#9b59b6' },
+  { key: 'faturamentoPrevistoValidado', label: 'Previsão validada', color: '#1abc9c' },
   { key: 'receitaContratada', label: 'Receita contratada', color: '#f5a623' },
   { key: 'recebido', label: 'Valor recebido', color: '#2ecc71' },
   { key: 'despesas', label: 'Despesas', color: '#e74c3c' },
@@ -15,8 +17,26 @@ type SeriesKey = (typeof SERIES_CONFIG)[number]['key'];
 
 const EMPTY_DATA: OverviewFinancialData = {
   points: [],
-  totals: { faturamento: 0, receitaContratada: 0, recebido: 0, despesas: 0, vencidos: 0, resultado: 0 },
-  averages: { faturamento: 0, receitaContratada: 0, recebido: 0, despesas: 0, vencidos: 0, resultado: 0 },
+  totals: {
+    faturamento: 0,
+    mensalidadesPrevistas: 0,
+    faturamentoPrevistoValidado: 0,
+    receitaContratada: 0,
+    recebido: 0,
+    despesas: 0,
+    vencidos: 0,
+    resultado: 0,
+  },
+  averages: {
+    faturamento: 0,
+    mensalidadesPrevistas: 0,
+    faturamentoPrevistoValidado: 0,
+    receitaContratada: 0,
+    recebido: 0,
+    despesas: 0,
+    vencidos: 0,
+    resultado: 0,
+  },
   growth: null,
   maxFaturamento: null,
   minFaturamento: null,
@@ -70,6 +90,8 @@ export function FinancialOverview() {
       })),
     [data],
   );
+  const currentMonthKey = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+  const currentPoint = data.points.find((point) => point.monthKey === currentMonthKey);
 
   const toggleSeries = (key: SeriesKey) => {
     setVisibleKeys((current) => {
@@ -89,6 +111,28 @@ export function FinancialOverview() {
         <div className="financial-overview__card financial-overview__card--positive">
           <span className="financial-overview__card-label">Faturamento acumulado</span>
           <strong className="financial-overview__card-value">{formatCurrency(data.totals.faturamento)}</strong>
+        </div>
+        <div className="financial-overview__card financial-overview__card--warning">
+          <span className="financial-overview__card-label">
+            Mensalidades previstas{currentPoint ? ` — ${currentPoint.monthLabel.replace('Mês ', '')}` : ''}
+          </span>
+          <strong className="financial-overview__card-value">
+            {formatCurrency(currentPoint?.mensalidadesPrevistas ?? 0)}
+          </strong>
+          <span className="financial-overview__card-label">
+            {currentPoint?.mensalidadesPrevistasClientes ?? 0} clientes ativos
+          </span>
+        </div>
+        <div className="financial-overview__card financial-overview__card--positive">
+          <span className="financial-overview__card-label">
+            Previsão validada{currentPoint ? ` — ${currentPoint.monthLabel.replace('Mês ', '')}` : ''}
+          </span>
+          <strong className="financial-overview__card-value">
+            {formatCurrency(currentPoint?.faturamentoPrevistoValidado ?? 0)}
+          </strong>
+          <span className="financial-overview__card-label">
+            {currentPoint?.previsaoValidadaClientes ?? 0} clientes validados
+          </span>
         </div>
         <div className="financial-overview__card financial-overview__card--warning">
           <span className="financial-overview__card-label">Receita contratada acumulada</span>

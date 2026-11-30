@@ -52,7 +52,19 @@ function normalizeClient(client: Partial<Client> & { id?: string }): Client {
       createdMonth: payment.createdMonth ?? '',
       paid: Boolean(payment.paid),
       status: payment.status ?? (payment.paid ? 'paid' : 'pending'),
+      recurringContractId: payment.recurringContractId,
+      forecastStatus: payment.forecastStatus,
     })),
+    recurringContract: client.recurringContract
+      ? {
+          ...client.recurringContract,
+          rates: client.recurringContract.rates.map((rate) => ({
+            ...rate,
+            fixedValue: Number(rate.fixedValue),
+            promotionalValue: Number(rate.promotionalValue),
+          })),
+        }
+      : undefined,
     journey: normalizeClientJourney(client.journey),
   };
 }
@@ -88,20 +100,6 @@ export async function createClient(client: Client): Promise<Client> {
     segment: normalized.segment ?? '',
     status: normalized.status,
     customStatus: normalized.customStatus ?? '',
-    payments: (normalized.payments ?? []).map((payment) => ({
-      id: payment.id,
-      description: payment.description,
-      reason: payment.reason ?? '',
-      value: payment.value,
-      promotionalValue: payment.promotionalValue ?? payment.value,
-      fixedValue: payment.fixedValue ?? payment.value,
-      dueDate: payment.dueDate,
-      paymentDate: payment.paymentDate ?? '',
-      month: payment.month ?? '',
-      createdMonth: payment.createdMonth ?? '',
-      paid: payment.paid,
-      status: payment.status ?? (payment.paid ? 'paid' : 'pending'),
-    })),
     journey: {
       notes: normalized.journey?.notes ?? '',
       removedStepIds: normalized.journey?.removedStepIds ?? [],
@@ -141,20 +139,6 @@ export async function updateClient(client: Client): Promise<Client> {
     segment: normalized.segment ?? '',
     status: normalized.status,
     customStatus: normalized.customStatus ?? '',
-    payments: (normalized.payments ?? []).map((payment) => ({
-      id: payment.id,
-      description: payment.description,
-      reason: payment.reason ?? '',
-      value: payment.value,
-      promotionalValue: payment.promotionalValue ?? payment.value,
-      fixedValue: payment.fixedValue ?? payment.value,
-      dueDate: payment.dueDate,
-      paymentDate: payment.paymentDate ?? '',
-      month: payment.month ?? '',
-      createdMonth: payment.createdMonth ?? '',
-      paid: payment.paid,
-      status: payment.status ?? (payment.paid ? 'paid' : 'pending'),
-    })),
     journey: {
       notes: normalized.journey?.notes ?? '',
       removedStepIds: normalized.journey?.removedStepIds ?? [],
@@ -194,17 +178,7 @@ export async function deleteClient(id: string): Promise<void> {
 }
 
 export async function addPaymentToClient(clientId: string, payment: Payment): Promise<Client[]> {
-  const clients = await getClients();
-  const targetClient = clients.find((client) => client.id === clientId);
-
-  if (!targetClient) {
-    return clients;
-  }
-
-  const nextClient = { ...targetClient, payments: [...targetClient.payments, payment] };
-  await updateClient(nextClient);
-
-  return (await getClients()).map((client) => (client.id === clientId ? nextClient : client));
+  return addPaymentsToClient(clientId, [payment]);
 }
 
 export async function addPaymentsToClient(clientId: string, payments: Payment[]): Promise<Client[]> {
@@ -215,10 +189,8 @@ export async function addPaymentsToClient(clientId: string, payments: Payment[])
     return clients;
   }
 
-  const nextClient = { ...targetClient, payments: [...targetClient.payments, ...payments] };
-  await updateClient(nextClient);
-
-  return (await getClients()).map((client) => (client.id === clientId ? nextClient : client));
+  await api.post(`/api/clients/${clientId}/payments`, payments);
+  return getClients();
 }
 
 export async function updatePaymentInClient(clientId: string, paymentId: string, changes: Partial<Payment>): Promise<Client[]> {
@@ -229,13 +201,8 @@ export async function updatePaymentInClient(clientId: string, paymentId: string,
     return clients;
   }
 
-  const nextClient = {
-    ...targetClient,
-    payments: targetClient.payments.map((payment) => (payment.id === paymentId ? { ...payment, ...changes } : payment)),
-  };
-  await updateClient(nextClient);
-
-  return (await getClients()).map((client) => (client.id === clientId ? nextClient : client));
+  await api.patch(`/api/clients/${clientId}/payments/${paymentId}`, changes);
+  return getClients();
 }
 
 export async function deletePaymentFromClient(clientId: string, paymentId: string): Promise<Client[]> {
@@ -246,11 +213,20 @@ export async function deletePaymentFromClient(clientId: string, paymentId: strin
     return clients;
   }
 
-  const nextClient = {
-    ...targetClient,
-    payments: targetClient.payments.filter((payment) => payment.id !== paymentId),
-  };
-  await updateClient(nextClient);
+  await api.delete(`/api/clients/${clientId}/payments/${paymentId}`);
+  return getClients();
+}
 
-  return (await getClients()).map((client) => (client.id === clientId ? nextClient : client));
+export async function saveRecurringContract(
+  clientId: string,
+  contract: {
+    effectiveFrom: string;
+    promotionalValue: number;
+    fixedValue: number;
+    dueDay: number;
+    reason?: string;
+  },
+): Promise<Client[]> {
+  await api.post(`/api/clients/${clientId}/recurring-contract`, contract);
+  return getClients();
 }

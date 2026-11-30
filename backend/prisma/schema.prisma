@@ -34,6 +34,7 @@ model Client {
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
   payments      Payment[]
+  recurringContract RecurringContract?
   journeySteps  JourneyStep[]
   journeyNotes  JourneyNote?
 
@@ -74,8 +75,46 @@ model Payment {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   client        Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  recurringContractId String?
+  forecastStatus String?
+  promotionalValue Decimal? @db.Decimal(10, 2)
+  fixedValue Decimal? @db.Decimal(10, 2)
+  recurringContract RecurringContract? @relation(fields: [recurringContractId], references: [id], onDelete: SetNull)
 
+  @@unique([recurringContractId, month])
   @@map("payments")
+}
+
+model RecurringContract {
+  id              String                  @id @default(cuid())
+  clientId        String                  @unique
+  startedAtMonth  String
+  status          String                  @default("needs_review")
+  requiresReview  Boolean                 @default(true)
+  suspendedReason String?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+  client          Client                  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  rates           RecurringContractRate[]
+  payments        Payment[]
+
+  @@index([status])
+  @@map("recurring_contracts")
+}
+
+model RecurringContractRate {
+  id                  String           @id @default(cuid())
+  recurringContractId String
+  effectiveFrom       String
+  fixedValue          Decimal          @db.Decimal(10, 2)
+  promotionalValue    Decimal          @db.Decimal(10, 2)
+  dueDay              Int               @default(1)
+  reason              String?
+  createdAt           DateTime          @default(now())
+  recurringContract   RecurringContract @relation(fields: [recurringContractId], references: [id], onDelete: Cascade)
+
+  @@unique([recurringContractId, effectiveFrom])
+  @@map("recurring_contract_rates")
 }
 
 model JourneyStep {

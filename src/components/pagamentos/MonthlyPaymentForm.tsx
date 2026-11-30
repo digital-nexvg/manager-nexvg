@@ -33,6 +33,10 @@ export function MonthlyPaymentForm({
   onReasonChange,
   onSubmit,
 }: MonthlyPaymentFormProps) {
+  const selectedClient = clients.find((client) => client.id === selectedClientId);
+  const contractNeedsReview = selectedClient?.recurringContract?.requiresReview ?? false;
+  const hasContract = Boolean(selectedClient?.recurringContract);
+
   return (
     <form
       className="monthly-payment-form"
@@ -96,6 +100,12 @@ export function MonthlyPaymentForm({
         </div>
       </div>
 
+      {contractNeedsReview ? (
+        <p className="payment-contract-review">
+          Este valor foi sugerido pelo histórico de cobranças. Revise os valores antes de confirmar o contrato e gerar as previsões.
+        </p>
+      ) : null}
+
       <label className="payment-reason-field">
         <span>Motivo da cobrança (opcional)</span>
         <input
@@ -108,7 +118,11 @@ export function MonthlyPaymentForm({
 
       <div className="monthly-payment-form__actions">
         <button type="submit" className="btn btn--primary">
-          Salvar mensalidade
+          {contractNeedsReview
+            ? 'Confirmar contrato e gerar previsões'
+            : hasContract
+              ? 'Salvar alterações da mensalidade'
+              : 'Criar contrato e gerar previsões'}
         </button>
       </div>
     </form>

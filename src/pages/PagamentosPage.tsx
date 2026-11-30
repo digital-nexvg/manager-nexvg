@@ -3,9 +3,16 @@ import { MonthlyPaymentForm } from '../components/pagamentos/MonthlyPaymentForm'
 import { PaymentList } from '../components/pagamentos/PaymentList';
 import { StructurePaymentForm } from '../components/pagamentos/StructurePaymentForm';
 import { ExpensePanel } from '../components/pagamentos/ExpensePanel';
-import { addPaymentsToClient, deletePaymentFromClient, getClients, updatePaymentInClient } from '../services/clientService';
+import {
+  addPaymentsToClient,
+  deletePaymentFromClient,
+  getClients,
+  saveRecurringContract,
+  updatePaymentInClient,
+} from '../services/clientService';
 import type { Client, Payment } from '../types';
 import { generateId } from '../utils/id';
+import { getClientStatusKey } from '../utils/clientStatus';
 
 function formatLocalDate(date: Date): string {
   const year = date.getFullYear();
@@ -22,6 +29,19 @@ function getTodayLocal(): string {
 function getCurrentMonthKey(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function getDateForMonthDay(month: string, day: number): string {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const lastDay = new Date(year, monthNumber, 0).getDate();
+  return `${month}-${String(Math.min(day, lastDay)).padStart(2, '0')}`;
+}
+
+function getClientRateForMonth(client: Client | undefined, month: string) {
+  const rates = client?.recurringContract?.rates ?? [];
+  const effectiveRates = rates.filter((rate) => rate.effectiveFrom <= month);
+
+  return effectiveRates[effectiveRates.length - 1] ?? rates[0];
 }
 
 function getMonthKeyFromDateValue(dateValue: string): string {
@@ -50,39 +70,6 @@ const buildStructureSchedule = (startDate: string, quantity: number): string[] =
   }
 
   return schedule;
-};
-
-const buildYearlyMonthlySchedule = (baseDate: string, value: number, contractMonth: string): Payment[] => {
-  const start = new Date(`${baseDate}T00:00:00`);
-  const remainingMonths = 12 - start.getMonth();
-
-  return Array.from({ length: remainingMonths }, (_, index) => {
-    const dueDate = new Date(start);
-    dueDate.setMonth(start.getMonth() + index);
-
-    return {
-      id: generateId(),
-      description: 'Mensalidade',
-      value,
-      promotionalValue: value,
-      fixedValue: value,
-      dueDate: formatLocalDate(dueDate),
-      month: formatLocalDate(dueDate).slice(0, 7),
-      createdMonth: contractMonth,
-      paymentDate: '',
-      paid: false,
-    };
-  });
-};
-
-const isOnOrBeforeDueDate = (dueDate: string, paymentDate: string) => paymentDate <= dueDate;
-
-const resolveMonthlyPaymentValue = (payment: Payment, paymentDate: string): number => {
-  if (isOnOrBeforeDueDate(payment.dueDate, paymentDate)) {
-    return payment.promotionalValue ?? payment.value;
-  }
-
-  return payment.fixedValue ?? payment.value;
 };
 
 export function PagamentosPage() {
@@ -166,44 +153,41 @@ export function PagamentosPage() {
       return;
     }
 
-    const promotionalValue = monthlyPromotionalValue;
-    const fixedValue = monthlyFixedValue;
-    const nextClients = await addPaymentsToClient(
-      selectedClientId,
-      buildYearlyMonthlySchedule(dueDate, promotionalValue, monthlyContractMonth).map((payment) => ({
-        ...payment,
+    try {
+      const nextClients = await saveRecurringContract(selectedClientId, {
+        effectiveFrom: monthlyContractMonth,
+        promotionalValue: monthlyPromotionalValue,
+        fixedValue: monthlyFixedValue,
+        dueDay: Number(dueDate.slice(-2)),
         reason: paymentReason.trim(),
-        promotionalValue,
-        fixedValue,
-        value: promotionalValue,
-      })),
-    );
-    setClients(nextClients);
-    setMonthlyPromotionalValue(0);
-    setMonthlyFixedValue(0);
-    setPaymentReason('');
-    setDueDate(today);
-    setMonthlyContractMonth(getCurrentMonthKey());
+      });
+      setClients(nextClients);
+      setMonthlyPromotionalValue(0);
+      setMonthlyFixedValue(0);
+      setPaymentReason('');
+      setDueDate(today);
+      setMonthlyContractMonth(getCurrentMonthKey());
+    } catch (error) {
+      console.error('Erro ao salvar contrato recorrente:', error);
+      const message = error instanceof Error ? error.message : 'Não foi possível salvar o contrato.';
+      alert(`Não foi possível salvar o contrato mensal. ${message}`);
+    }
   };
 
   const handleTogglePayment = async (clientId: string, paymentId: string, paid: boolean, paymentDate?: string) => {
-    const targetClient = clients.find((client) => client.id === clientId);
-    const targetPayment = targetClient?.payments.find((payment) => payment.id === paymentId);
     const confirmedPaymentDate = paid ? paymentDate || today : '';
 
-    const nextClients = await updatePaymentInClient(
-      clientId,
-      paymentId,
-      targetPayment
-        ? {
-            paid,
-            status: paid ? 'paid' : 'pending',
-            paymentDate: confirmedPaymentDate,
-            value: resolveMonthlyPaymentValue(targetPayment, confirmedPaymentDate || today),
-          }
-        : { paid, status: paid ? 'paid' : 'pending', paymentDate: confirmedPaymentDate },
-    );
-    setClients(nextClients);
+    try {
+      const nextClients = await updatePaymentInClient(clientId, paymentId, {
+        paid,
+        paymentDate: confirmedPaymentDate,
+      });
+      setClients(nextClients);
+    } catch (error) {
+      console.error('Erro ao atualizar pagamento:', error);
+      const message = error instanceof Error ? error.message : 'Não foi possível atualizar o pagamento.';
+      alert(message);
+    }
   };
 
   const handleDeletePayment = async (clientId: string, paymentId: string) => {
@@ -394,16 +378,44 @@ export function PagamentosPage() {
                 />
               ) : (
                 <MonthlyPaymentForm
-                  clients={clients}
+                  clients={clients.filter(
+                    (client) => client.status === 'active' && getClientStatusKey(client) !== 'inactive',
+                  )}
                   selectedClientId={selectedClientId}
                   dueDate={dueDate}
                   contractMonth={monthlyContractMonth}
                   promotionalValue={monthlyPromotionalValue}
                   fixedValue={monthlyFixedValue}
                   reason={paymentReason}
-                  onSelectedClientIdChange={(clientId) => setSelectedClientId(clientId || null)}
+                  onSelectedClientIdChange={(clientId) => {
+                    setSelectedClientId(clientId || null);
+                    const selected = clients.find((client) => client.id === clientId);
+                    const rate = getClientRateForMonth(selected, monthlyContractMonth);
+
+                    if (rate) {
+                      setMonthlyPromotionalValue(rate.promotionalValue);
+                      setMonthlyFixedValue(rate.fixedValue);
+                      setDueDate(getDateForMonthDay(monthlyContractMonth, rate.dueDay));
+                      setPaymentReason(rate.reason ?? '');
+                    } else {
+                      setMonthlyPromotionalValue(0);
+                      setMonthlyFixedValue(0);
+                      setDueDate(today);
+                      setPaymentReason('');
+                    }
+                  }}
                   onDueDateChange={(value) => setDueDate(value)}
-                  onContractMonthChange={(value) => setMonthlyContractMonth(value)}
+                  onContractMonthChange={(value) => {
+                    setMonthlyContractMonth(value);
+                    const rate = getClientRateForMonth(selectedClient ?? undefined, value);
+
+                    if (rate) {
+                      setMonthlyPromotionalValue(rate.promotionalValue);
+                      setMonthlyFixedValue(rate.fixedValue);
+                      setDueDate(getDateForMonthDay(value, rate.dueDay));
+                      setPaymentReason(rate.reason ?? '');
+                    }
+                  }}
                   onPromotionalValueChange={(value) => setMonthlyPromotionalValue(parseMoneyInput(value))}
                   onFixedValueChange={(value) => setMonthlyFixedValue(parseMoneyInput(value))}
                   onReasonChange={setPaymentReason}

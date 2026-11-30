@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Client, Payment } from '../../types';
-import { formatDate } from '../../utils/formatters';
+import { formatDate, parseDateOnly } from '../../utils/formatters';
 
 type PaymentListProps = {
   client: Client;
@@ -14,6 +14,8 @@ type PaymentMonthGroup = {
   key: string;
   payments: Payment[];
   total: number;
+  projectionTotal: number;
+  projectionCount: number;
 };
 
 function groupPaymentsByMonth(payments: Payment[]): PaymentMonthGroup[] {
@@ -28,7 +30,13 @@ function groupPaymentsByMonth(payments: Payment[]): PaymentMonthGroup[] {
     .map(([key, monthlyPayments]) => ({
       key,
       payments: monthlyPayments,
-      total: monthlyPayments.reduce((sum, payment) => sum + payment.value, 0),
+      total: monthlyPayments
+        .filter((payment) => payment.forecastStatus !== 'projection' || payment.paid)
+        .reduce((sum, payment) => sum + payment.value, 0),
+      projectionTotal: monthlyPayments
+        .filter((payment) => payment.forecastStatus === 'projection' && !payment.paid)
+        .reduce((sum, payment) => sum + (payment.fixedValue ?? payment.value), 0),
+      projectionCount: monthlyPayments.filter((payment) => payment.forecastStatus === 'projection' && !payment.paid).length,
     }))
     .sort((first, second) => second.key.localeCompare(first.key));
 }
@@ -50,8 +58,8 @@ function getStatus(payment: Payment) {
     return 'paid';
   }
 
-  const today = new Date();
-  const dueDate = new Date(payment.dueDate);
+  const today = parseDateOnly(getTodayLocal());
+  const dueDate = parseDateOnly(payment.dueDate);
   const diffInDays = Math.ceil((dueDate.getTime() - today.getTime()) / 86400000);
 
   if (diffInDays < 0) {
@@ -61,6 +69,15 @@ function getStatus(payment: Payment) {
   return 'pending';
 }
 
+function getTodayLocal(): string {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+}
+
+function getCurrentMonthLocal(): string {
+  return getTodayLocal().slice(0, 7);
+}
+
 export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdatePaymentReason }: PaymentListProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [showAllMonths, setShowAllMonths] = useState(false);
@@ -68,14 +85,14 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
   const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null);
   const [reasonDraft, setReasonDraft] = useState('');
   const [paymentToConfirm, setPaymentToConfirm] = useState<Payment | null>(null);
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const pendingPayments = client.payments.filter((payment) => !payment.paid);
+  const [paymentDate, setPaymentDate] = useState(getTodayLocal);
+  const pendingPayments = client.payments.filter((payment) => !payment.paid && payment.forecastStatus !== 'projection');
   const pendingValue = pendingPayments.reduce((sum, payment) => sum + payment.value, 0);
   const nextDuePayment = pendingPayments
     .slice()
     .sort((first, second) => new Date(first.dueDate).getTime() - new Date(second.dueDate).getTime())[0];
   const monthlyGroups = groupPaymentsByMonth(client.payments);
-  const currentMonthKey = new Date().toISOString().slice(0, 7);
+  const currentMonthKey = getCurrentMonthLocal();
   const currentMonthGroup = monthlyGroups.find((group) => group.key === currentMonthKey);
   const otherMonthGroups = monthlyGroups.filter((group) => group.key !== currentMonthKey);
   const visibleGroups = showAllMonths ? monthlyGroups : currentMonthGroup ? [currentMonthGroup] : [];
@@ -118,9 +135,21 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
                   <div className="payment-month__summary">
                     <div>
                       <strong>{formatMonth(group.key)}</strong>
-                      <span>{group.payments.length} {group.payments.length === 1 ? 'cobrança' : 'cobranças'}</span>
+                      <span>
+                        {group.payments.length} {group.payments.length === 1 ? 'cobrança' : 'cobranças'}
+                        {group.projectionCount ? ` • ${group.projectionCount} projeções` : ''}
+                      </span>
                     </div>
-                    <strong className="payment-month__total">Total do mês: {formatCurrency(group.total)}</strong>
+                    <div className="payment-month__totals">
+                      {group.total > 0 ? (
+                        <strong className="payment-month__total">Cobranças: {formatCurrency(group.total)}</strong>
+                      ) : null}
+                      {group.projectionTotal > 0 ? (
+                        <strong className="payment-month__total">
+                          Projeções: {formatCurrency(group.projectionTotal)}
+                        </strong>
+                      ) : null}
+                    </div>
                     {group.payments.length > 1 ? (
                       <button
                         type="button"
@@ -136,29 +165,34 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
                   {isDetailsVisible ? (
                     <div className="payment-list__rows">
                       {group.payments.map((payment) => {
-                        const status = getStatus(payment);
+                        const isProjection = payment.forecastStatus === 'projection' && !payment.paid;
+                        const isValidated = payment.forecastStatus === 'validated' && !payment.paid;
+                        const status = isProjection ? 'projection' : isValidated ? 'validated' : getStatus(payment);
                         const isEditing = editingPaymentId === payment.id;
+                        const displayedValue = isProjection ? payment.fixedValue ?? payment.value : payment.value;
 
                         return (
                           <article key={payment.id} className={`payment-row payment-row--${status}`}>
                             <div className="payment-row__main">
                               <div>
                                 <strong>
-                                  {payment.reason || payment.description} = {formatCurrency(payment.value)}
+                                  {payment.reason || payment.description} = {formatCurrency(displayedValue)}
                                 </strong>
                                 <p>{formatDate(payment.dueDate)}</p>
                               </div>
 
-                              <button
-                                type="button"
-                                className="btn btn--secondary btn--small"
-                                onClick={() => {
-                                  setEditingPaymentId(isEditing ? null : payment.id);
-                                  setReasonDraft(payment.reason ?? '');
-                                }}
-                              >
-                                {isEditing ? 'Cancelar' : 'Editar'}
-                              </button>
+                              {!isProjection ? (
+                                <button
+                                  type="button"
+                                  className="btn btn--secondary btn--small"
+                                  onClick={() => {
+                                    setEditingPaymentId(isEditing ? null : payment.id);
+                                    setReasonDraft(payment.reason ?? '');
+                                  }}
+                                >
+                                  {isEditing ? 'Cancelar' : 'Editar'}
+                                </button>
+                              ) : null}
                             </div>
 
                             {isEditing ? (
@@ -189,30 +223,41 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
                                 <input
                                   type="checkbox"
                                   checked={payment.paid}
+                                  disabled={isProjection}
                                   onChange={(event) => {
                                     if (event.target.checked) {
                                       setPaymentToConfirm(payment);
-                                      setPaymentDate(payment.paymentDate || new Date().toISOString().slice(0, 10));
+                                      setPaymentDate(payment.paymentDate || getTodayLocal());
                                       return;
                                     }
 
                                     onTogglePayment(client.id, payment.id, false);
                                   }}
                                 />
-                                <span>{payment.paid ? 'Pago' : 'Em aberto'}</span>
+                                <span>{payment.paid ? 'Pago' : isProjection ? 'Projeção' : 'Em aberto'}</span>
                               </label>
 
                               <span className="payment-row__status">
-                                {status === 'paid' ? 'Pago' : status === 'pending' ? 'Em aberto' : 'Vencido'}
+                                {isProjection
+                                  ? 'Não validada'
+                                  : status === 'paid'
+                                    ? 'Pago'
+                                    : status === 'pending'
+                                      ? 'Em aberto'
+                                      : status === 'validated'
+                                        ? 'Previsão validada'
+                                      : 'Vencido'}
                               </span>
 
-                              <button
-                                type="button"
-                                className="btn btn--danger btn--small"
-                                onClick={() => onDeletePayment(client.id, payment.id)}
-                              >
-                                Excluir
-                              </button>
+                              {!isProjection && !payment.paid ? (
+                                <button
+                                  type="button"
+                                  className="btn btn--danger btn--small"
+                                  onClick={() => onDeletePayment(client.id, payment.id)}
+                                >
+                                  Excluir
+                                </button>
+                              ) : null}
                             </div>
                           </article>
                         );

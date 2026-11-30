@@ -28,6 +28,26 @@ export type Payment = {
   createdMonth?: string;
   paid: boolean;
   status?: PaymentStatus;
+  recurringContractId?: string;
+  forecastStatus?: 'initial' | 'projection' | 'validated';
+};
+
+export type RecurringContractRate = {
+  id: string;
+  effectiveFrom: string;
+  fixedValue: number;
+  promotionalValue: number;
+  dueDay: number;
+  reason?: string;
+};
+
+export type RecurringContract = {
+  id: string;
+  startedAtMonth: string;
+  status: 'needs_review' | 'active' | 'inactive';
+  requiresReview: boolean;
+  suspendedReason?: 'nonpayment' | 'client_inactive' | 'cancelled';
+  rates: RecurringContractRate[];
 };
 
 export type PaymentFormData = {
@@ -66,6 +86,7 @@ export type Client = {
   segment?: string;
   status: ClientStatus;
   payments: Payment[];
+  recurringContract?: RecurringContract;
   journey?: ClientJourney;
 };
 

@@ -93,5 +93,7 @@ export const api = {
     mutate<T>(path, { method: 'POST', body: JSON.stringify(body) }, 'Salvando informações…'),
   put: <T>(path: string, body?: unknown) =>
     mutate<T>(path, { method: 'PUT', body: JSON.stringify(body) }, 'Atualizando informações…'),
+  patch: <T>(path: string, body?: unknown) =>
+    mutate<T>(path, { method: 'PATCH', body: JSON.stringify(body) }, 'Atualizando informações…'),
   delete: <T>(path: string) => mutate<T>(path, { method: 'DELETE' }, 'Excluindo registro…'),
 };

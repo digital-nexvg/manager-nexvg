@@ -1,5 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../config/prisma';
+import {
+  getCurrentCompetence,
+  reconcileRecurringContracts,
+  saveRecurringContract,
+  updateRecurringPayment,
+} from '../services/recurringBillingService';
 
 const REMOVED_STEP_PREFIX = '__removed__';
 
@@ -60,9 +66,11 @@ function parseJourneyFromDb(client: any) {
 export const clientController = {
   list: async (_req: Request, res: Response, next: NextFunction) => {
     try {
+      await reconcileRecurringContracts();
       const clients = await prisma.client.findMany({
         include: {
           payments: true,
+          recurringContract: { include: { rates: { orderBy: { effectiveFrom: 'asc' } } } },
           journeySteps: true,
           journeyNotes: true,
         },
@@ -91,7 +99,21 @@ export const clientController = {
           createdMonth: payment.createdMonth,
           paid: payment.paid,
           status: payment.status || (payment.paid ? 'paid' : 'pending'),
+          recurringContractId: payment.recurringContractId,
+          forecastStatus: payment.forecastStatus,
+          promotionalValue: payment.promotionalValue === null ? undefined : Number(payment.promotionalValue),
+          fixedValue: payment.fixedValue === null ? undefined : Number(payment.fixedValue),
         })),
+        recurringContract: client.recurringContract
+          ? {
+              ...client.recurringContract,
+              rates: client.recurringContract.rates.map((rate) => ({
+                ...rate,
+                fixedValue: Number(rate.fixedValue),
+                promotionalValue: Number(rate.promotionalValue),
+              })),
+            }
+          : undefined,
         journey: parseJourneyFromDb(client),
       }));
 
@@ -122,6 +144,10 @@ export const clientController = {
               description: payment.description,
               reason: payment.reason || null,
               value: payment.value,
+              promotionalValue: payment.promotionalValue ?? null,
+              fixedValue: payment.fixedValue ?? null,
+              recurringContractId: payment.recurringContractId ?? null,
+              forecastStatus: payment.forecastStatus ?? null,
               dueDate: payment.dueDate ? new Date(payment.dueDate) : null,
               month: payment.month,
               createdMonth: payment.createdMonth,
@@ -152,49 +178,58 @@ export const clientController = {
   update: async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const { companyName, responsible, whatsapp, email, address, observations, segment, status, customStatus, payments = [], journey } = req.body;
+      const { companyName, responsible, whatsapp, email, address, observations, segment, status, customStatus, journey } = req.body;
       const normalizedJourney = normalizeJourneyPayload(journey);
 
-      const client = await prisma.client.update({
-        where: { id: id ?? '' },
-        data: {
-          companyName,
-          responsible,
-          whatsapp,
-          email,
-          address,
-          observations,
-          segment,
-          status: status || 'active',
-          customStatus,
-          payments: {
-            deleteMany: {},
-            create: payments.map((payment: any) => ({
-              description: payment.description,
-              reason: payment.reason || null,
-              value: payment.value,
-              dueDate: payment.dueDate ? new Date(payment.dueDate) : null,
-              month: payment.month,
-              createdMonth: payment.createdMonth,
-              paymentDate: payment.paymentDate ? new Date(payment.paymentDate) : null,
-              paid: Boolean(payment.paid),
-              status: payment.status || (payment.paid ? 'paid' : 'pending'),
-            })),
-          },
-          journeyNotes: {
-            upsert: {
-              create: { notes: normalizedJourney.notes },
-              update: { notes: normalizedJourney.notes },
+      await prisma.$transaction(async (transaction) => {
+        await transaction.client.update({
+          where: { id: id ?? '' },
+          data: {
+            companyName,
+            responsible,
+            whatsapp,
+            email,
+            address,
+            observations,
+            segment,
+            status: status || 'active',
+            customStatus,
+            journeyNotes: {
+              upsert: {
+                create: { notes: normalizedJourney.notes },
+                update: { notes: normalizedJourney.notes },
+              },
+            },
+            journeySteps: {
+              deleteMany: {},
+              create: normalizedJourney.steps,
             },
           },
-          journeySteps: {
-            deleteMany: {},
-            create: normalizedJourney.steps,
-          },
-        },
+        });
+
+        const canceled = normalizedJourney.steps.some((step: any) => step.stepId === 'cancelled' && step.done);
+        const recurringContract = await transaction.recurringContract.findUnique({ where: { clientId: id ?? '' } });
+
+        if (recurringContract && (status !== 'active' || canceled)) {
+          await transaction.recurringContract.update({
+            where: { id: recurringContract.id },
+            data: {
+              status: 'inactive',
+              suspendedReason: canceled ? 'cancelled' : 'client_inactive',
+            },
+          });
+          await transaction.payment.updateMany({
+            where: {
+              recurringContractId: recurringContract.id,
+              month: { gt: getCurrentCompetence() },
+              paid: false,
+            },
+            data: { forecastStatus: 'projection' },
+          });
+        }
       });
 
-      return res.json({ id: client.id });
+      return res.json({ id });
     } catch (error) {
       next(error);
     }
@@ -204,6 +239,97 @@ export const clientController = {
     try {
       const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       await prisma.client.delete({ where: { id: id ?? '' } });
+      return res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  saveRecurringContract: async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const contract = await saveRecurringContract(id ?? '', req.body);
+      return res.status(200).json({ id: contract.id });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  updatePayment: async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const clientId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const paymentId = Array.isArray(req.params.paymentId) ? req.params.paymentId[0] : req.params.paymentId;
+      const { paid, paymentDate, reason } = req.body;
+
+      if (typeof paid === 'boolean') {
+        const payment = await updateRecurringPayment(clientId ?? '', paymentId ?? '', paid, paymentDate);
+        return res.json({ id: payment.id });
+      }
+
+      if (typeof reason !== 'string') {
+        throw new Error('Informe os dados que deseja atualizar.');
+      }
+
+      const payment = await prisma.payment.updateMany({
+        where: { id: paymentId ?? '', clientId: clientId ?? '' },
+        data: { reason: reason.trim() || null },
+      });
+
+      if (!payment.count) {
+        throw new Error('Cobrança não encontrada.');
+      }
+
+      return res.json({ id: paymentId });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  addPayments: async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const clientId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const payments = Array.isArray(req.body) ? req.body : [];
+
+      await prisma.payment.createMany({
+        data: payments.map((payment: any) => ({
+          clientId: clientId ?? '',
+          description: payment.description,
+          reason: payment.reason || null,
+          value: payment.value,
+          promotionalValue: payment.promotionalValue ?? null,
+          fixedValue: payment.fixedValue ?? null,
+          dueDate: payment.dueDate ? new Date(payment.dueDate) : null,
+          month: payment.month || null,
+          createdMonth: payment.createdMonth || null,
+          paymentDate: payment.paymentDate ? new Date(payment.paymentDate) : null,
+          paid: Boolean(payment.paid),
+          status: payment.status || (payment.paid ? 'paid' : 'pending'),
+        })),
+      });
+
+      return res.status(201).json({ success: true });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  deletePayment: async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const clientId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const paymentId = Array.isArray(req.params.paymentId) ? req.params.paymentId[0] : req.params.paymentId;
+      const payment = await prisma.payment.findFirst({
+        where: { id: paymentId ?? '', clientId: clientId ?? '' },
+      });
+
+      if (!payment) {
+        throw new Error('Cobrança não encontrada.');
+      }
+
+      if (payment.paid) {
+        throw new Error('Pagamentos recebidos não podem ser excluídos; atualize o status para corrigir o registro.');
+      }
+
+      await prisma.payment.delete({ where: { id: payment.id } });
       return res.status(204).send();
     } catch (error) {
       next(error);

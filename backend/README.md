@@ -25,6 +25,18 @@ Este diretório contém a estrutura inicial do backend do projeto com:
 5. Inicie o servidor:
    npm run dev
 
+## Mensalidades recorrentes
+
+A migração `20261130190000_add_recurring_contracts` adiciona contratos e estados de previsão sem apagar pagamentos existentes. Contratos inferidos do histórico são criados como `needs_review`; revise os valores promocional e fixo na tela Financeiro antes de confirmar cada contrato. A geração de previsões vai até dezembro de 2027, e uma cobrança projetada só fica validada após o pagamento da competência anterior.
+
+Antes de aplicar a migração em produção, faça backup do banco e revise a lista de contratos legados que será inferida. O deploy do backend executa `prisma migrate deploy` no `prestart`.
+
+Para validar as regras recorrentes localmente:
+
+```sh
+npm test
+```
+
 ## Endpoints iniciais
 
 - GET /health

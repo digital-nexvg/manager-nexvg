@@ -2093,6 +2093,15 @@
   gap: 18px;
 }
 
+.payment-contract-review {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(245, 166, 35, 0.35);
+  border-radius: 12px;
+  background: rgba(245, 166, 35, 0.1);
+  color: #fcd98a;
+}
+
 .structure-payment-form__table,
 .monthly-payment-form__table {
   border: 1px solid rgba(79, 140, 255, 0.2);
@@ -2531,6 +2540,15 @@
   white-space: nowrap;
 }
 
+.payment-month__totals {
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.payment-month__totals .payment-month__total:last-child:not(:first-child) {
+  color: #f5c66f;
+}
+
 .payment-row__reason {
   display: grid;
   grid-template-columns: minmax(130px, auto) minmax(180px, 1fr) auto;
@@ -2586,6 +2604,19 @@
 
 .payment-row--overdue {
   border-left: 4px solid #ef4444;
+}
+
+.payment-row--projection {
+  border-left: 4px solid #64748b;
+  opacity: 0.82;
+}
+
+.payment-row--validated {
+  border-left: 4px solid #1abc9c;
+}
+
+.payment-row--projection .payment-row__checkbox {
+  cursor: not-allowed;
 }
 
 .payment-row__main {
