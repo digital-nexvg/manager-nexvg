@@ -50,7 +50,7 @@ export function ClientTable({ clients, onEdit, onDelete, onSaveJourney, editingI
         <tbody>
           {clients.map((client) => {
             const isExpanded = expandedClientId === client.id || editingId === client.id;
-            const pendingPayments = client.payments.filter((payment) => !payment.paid);
+            const pendingPayments = client.payments.filter((payment) => !payment.paid && payment.forecastStatus !== 'projection');
             const nextPayment = pendingPayments
               .slice()
               .sort((first, second) => new Date(first.dueDate).getTime() - new Date(second.dueDate).getTime())[0];
@@ -100,6 +100,10 @@ export function ClientTable({ clients, onEdit, onDelete, onSaveJourney, editingI
                         <div className="client-table__detail">
                           <span>Segmento</span>
                           <strong>{client.segment || '—'}</strong>
+                        </div>
+                        <div className="client-table__detail">
+                          <span>Tipo de cliente</span>
+                          <strong>{client.billingType === 'hybrid' ? 'Híbrido' : 'Mensalista'}</strong>
                         </div>
                         <div className="client-table__detail">
                           <span>Próxima etapa</span>

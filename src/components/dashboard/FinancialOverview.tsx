@@ -6,8 +6,8 @@ import type { FinancialLineChartSeries } from './FinancialLineChart';
 
 const SERIES_CONFIG = [
   { key: 'faturamento', label: 'Faturamento', color: '#4f8cff' },
-  { key: 'mensalidadesPrevistas', label: 'Mensalidades previstas', color: '#9b59b6' },
-  { key: 'faturamentoPrevistoValidado', label: 'Previsão validada', color: '#1abc9c' },
+  { key: 'mensalidadesPrevistas', label: 'Receita mensal prevista', color: '#9b59b6' },
+  { key: 'faturamentoPrevistoValidado', label: 'Receita mensal prevista validada (RMPV)', color: '#1abc9c' },
   { key: 'receitaContratada', label: 'Receita contratada', color: '#f5a623' },
   { key: 'recebido', label: 'Valor recebido', color: '#2ecc71' },
   { key: 'despesas', label: 'Despesas', color: '#e74c3c' },
@@ -114,18 +114,18 @@ export function FinancialOverview() {
         </div>
         <div className="financial-overview__card financial-overview__card--warning">
           <span className="financial-overview__card-label">
-            Mensalidades previstas{currentPoint ? ` — ${currentPoint.monthLabel.replace('Mês ', '')}` : ''}
+            Receita mensal prevista{currentPoint ? ` — ${currentPoint.monthLabel.replace('Mês ', '')}` : ''}
           </span>
           <strong className="financial-overview__card-value">
             {formatCurrency(currentPoint?.mensalidadesPrevistas ?? 0)}
           </strong>
           <span className="financial-overview__card-label">
-            {currentPoint?.mensalidadesPrevistasClientes ?? 0} clientes ativos
+            {currentPoint?.mensalidadesPrevistasClientes ?? 0} clientes com mensalidade prevista
           </span>
         </div>
         <div className="financial-overview__card financial-overview__card--positive">
           <span className="financial-overview__card-label">
-            Previsão validada{currentPoint ? ` — ${currentPoint.monthLabel.replace('Mês ', '')}` : ''}
+            Receita mensal prevista validada (RMPV){currentPoint ? ` — ${currentPoint.monthLabel.replace('Mês ', '')}` : ''}
           </span>
           <strong className="financial-overview__card-value">
             {formatCurrency(currentPoint?.faturamentoPrevistoValidado ?? 0)}

@@ -30,6 +30,7 @@ model Client {
   observations  String?
   segment       String?
   status        String         @default("active")
+  billingType   String         @default("monthly")
   customStatus  String?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt

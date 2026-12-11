@@ -106,6 +106,20 @@ export function ClientForm({
         </label>
 
         <label>
+          <span>Tipo de cliente</span>
+          <select value={formData.billingType} onChange={(event) => onChange('billingType', event.target.value)}>
+            <option value="monthly">Mensalista</option>
+            <option value="hybrid">Híbrido (sem mensalidade)</option>
+          </select>
+        </label>
+
+        {formData.status !== 'active' || formData.billingType === 'hybrid' ? (
+          <p className="client-form__full-width">
+            Ao salvar, as mensalidades não validadas serão excluídas. As pagas, iniciais e validadas serão mantidas.
+          </p>
+        ) : null}
+
+        <label>
           <span>Segmento</span>
           <select value={formData.segment ?? ''} onChange={(event) => onChange('segment', event.target.value)}>
             <option value="">Sem segmento</option>

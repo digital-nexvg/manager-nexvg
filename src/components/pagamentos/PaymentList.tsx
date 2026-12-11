@@ -18,7 +18,7 @@ type PaymentMonthGroup = {
   projectionCount: number;
 };
 
-function groupPaymentsByMonth(payments: Payment[], currentMonthKey: string): PaymentMonthGroup[] {
+function groupPaymentsByMonth(payments: Payment[]): PaymentMonthGroup[] {
   const groups = new Map<string, Payment[]>();
 
   payments.forEach((payment) => {
@@ -31,13 +31,13 @@ function groupPaymentsByMonth(payments: Payment[], currentMonthKey: string): Pay
       key,
       payments: monthlyPayments,
       total: monthlyPayments
-        .filter((payment) => payment.forecastStatus !== 'projection' || payment.paid || key <= currentMonthKey)
+        .filter((payment) => payment.forecastStatus !== 'projection' || payment.paid)
         .reduce((sum, payment) => sum + payment.value, 0),
       projectionTotal: monthlyPayments
-        .filter((payment) => payment.forecastStatus === 'projection' && !payment.paid && key > currentMonthKey)
+        .filter((payment) => payment.forecastStatus === 'projection' && !payment.paid)
         .reduce((sum, payment) => sum + (payment.fixedValue ?? payment.value), 0),
       projectionCount: monthlyPayments.filter(
-        (payment) => payment.forecastStatus === 'projection' && !payment.paid && key > currentMonthKey,
+        (payment) => payment.forecastStatus === 'projection' && !payment.paid,
       ).length,
     }))
     .sort((first, second) => second.key.localeCompare(first.key));
@@ -86,10 +86,6 @@ function getNextMonthLocal(month: string): string {
   return `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}`;
 }
 
-function getPaymentMonth(payment: Payment): string {
-  return payment.month || payment.dueDate.slice(0, 7);
-}
-
 export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdatePaymentReason }: PaymentListProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [showAllMonths, setShowAllMonths] = useState(false);
@@ -99,14 +95,14 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
   const [paymentToConfirm, setPaymentToConfirm] = useState<Payment | null>(null);
   const [paymentDate, setPaymentDate] = useState(getTodayLocal);
   const currentMonthKey = getCurrentMonthLocal();
-  const isFutureProjection = (payment: Payment) =>
-    payment.forecastStatus === 'projection' && !payment.paid && getPaymentMonth(payment) > currentMonthKey;
-  const pendingPayments = client.payments.filter((payment) => !payment.paid && !isFutureProjection(payment));
+  const isProjection = (payment: Payment) =>
+    payment.forecastStatus === 'projection' && !payment.paid;
+  const pendingPayments = client.payments.filter((payment) => !payment.paid && !isProjection(payment));
   const pendingValue = pendingPayments.reduce((sum, payment) => sum + payment.value, 0);
   const nextDuePayment = pendingPayments
     .slice()
     .sort((first, second) => new Date(first.dueDate).getTime() - new Date(second.dueDate).getTime())[0];
-  const monthlyGroups = groupPaymentsByMonth(client.payments, currentMonthKey);
+  const monthlyGroups = groupPaymentsByMonth(client.payments);
   const currentMonthGroup = monthlyGroups.find((group) => group.key === currentMonthKey);
   const nextValidatedGroup = monthlyGroups.find(
     (group) =>
@@ -188,10 +184,10 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
                   {isDetailsVisible ? (
                     <div className="payment-list__rows">
                       {group.payments.map((payment) => {
-                        const isProjection = isFutureProjection(payment);
+                        const paymentIsProjection = isProjection(payment);
                         const isValidated = payment.forecastStatus === 'validated' && !payment.paid;
-                        const status = isProjection ? 'projection' : isValidated ? 'validated' : getStatus(payment);
-                        const statusLabel = isProjection
+                        const status = paymentIsProjection ? 'projection' : isValidated ? 'validated' : getStatus(payment);
+                        const statusLabel = paymentIsProjection
                           ? 'Não validada'
                           : payment.paid
                             ? 'Pago'
@@ -201,7 +197,7 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
                                 ? 'Em aberto'
                                 : 'Vencido';
                         const isEditing = editingPaymentId === payment.id;
-                        const displayedValue = isProjection ? payment.fixedValue ?? payment.value : payment.value;
+                        const displayedValue = paymentIsProjection ? payment.fixedValue ?? payment.value : payment.value;
 
                         return (
                           <article key={payment.id} className={`payment-row payment-row--${status}`}>
@@ -213,7 +209,7 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
                                 <p>{formatDate(payment.dueDate)}</p>
                               </div>
 
-                              {!isProjection ? (
+                              {!paymentIsProjection ? (
                                 <button
                                   type="button"
                                   className="btn btn--secondary btn--small"
@@ -255,7 +251,7 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
                                 <input
                                   type="checkbox"
                                   checked={payment.paid}
-                                  disabled={isProjection}
+                                  disabled={paymentIsProjection}
                                   onChange={(event) => {
                                     if (event.target.checked) {
                                       setPaymentToConfirm(payment);
@@ -266,12 +262,12 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
                                     onTogglePayment(client.id, payment.id, false);
                                   }}
                                 />
-                                <span>{payment.paid ? 'Pago' : isProjection ? 'Projeção' : 'Em aberto'}</span>
+                                <span>{payment.paid ? 'Pago' : paymentIsProjection ? 'Projeção' : 'Em aberto'}</span>
                               </label>
 
                               <span className="payment-row__status">{statusLabel}</span>
 
-                              {!isProjection && !payment.paid ? (
+                              {!paymentIsProjection && !payment.paid ? (
                                 <button
                                   type="button"
                                   className="btn btn--danger btn--small"

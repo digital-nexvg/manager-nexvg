@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../config/prisma';
 import {
-  getCurrentCompetence,
   reconcileRecurringContracts,
   saveRecurringContract,
   updateRecurringPayment,
@@ -87,6 +86,7 @@ export const clientController = {
         observations: client.observations,
         segment: client.segment,
         status: client.status as 'active' | 'inactive' | 'waiting-entry',
+        billingType: client.billingType,
         customStatus: client.customStatus,
         payments: client.payments.map((payment) => ({
           id: payment.id,
@@ -126,7 +126,10 @@ export const clientController = {
 
   create: async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { companyName, responsible, whatsapp, email, address, observations, segment, status, customStatus, payments = [], journey } = req.body;
+      const { companyName, responsible, whatsapp, email, address, observations, segment, status, billingType, customStatus, payments = [], journey } = req.body;
+      if (billingType !== undefined && billingType !== 'monthly' && billingType !== 'hybrid') {
+        throw new Error('Informe um tipo de cliente válido.');
+      }
       const normalizedJourney = normalizeJourneyPayload(journey);
 
       const client = await prisma.client.create({
@@ -139,6 +142,7 @@ export const clientController = {
           observations,
           segment,
           status: status || 'active',
+          billingType: billingType ?? 'monthly',
           customStatus,
           payments: {
             create: payments.map((payment: any) => ({
@@ -180,11 +184,14 @@ export const clientController = {
   update: async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const { companyName, responsible, whatsapp, email, address, observations, segment, status, customStatus, journey } = req.body;
+      const { companyName, responsible, whatsapp, email, address, observations, segment, status, billingType, customStatus, journey } = req.body;
+      if (billingType !== undefined && billingType !== 'monthly' && billingType !== 'hybrid') {
+        throw new Error('Informe um tipo de cliente válido.');
+      }
       const normalizedJourney = normalizeJourneyPayload(journey);
 
       await prisma.$transaction(async (transaction) => {
-        await transaction.client.update({
+        const client = await transaction.client.update({
           where: { id: id ?? '' },
           data: {
             companyName,
@@ -195,6 +202,7 @@ export const clientController = {
             observations,
             segment,
             status: status || 'active',
+            billingType,
             customStatus,
             journeyNotes: {
               upsert: {
@@ -212,21 +220,28 @@ export const clientController = {
         const canceled = normalizedJourney.steps.some((step: any) => step.stepId === 'cancelled' && step.done);
         const recurringContract = await transaction.recurringContract.findUnique({ where: { clientId: id ?? '' } });
 
-        if (recurringContract && (status !== 'active' || canceled)) {
-          await transaction.recurringContract.update({
-            where: { id: recurringContract.id },
-            data: {
-              status: 'inactive',
-              suspendedReason: canceled ? 'cancelled' : 'client_inactive',
+        if (client.status !== 'active' || canceled || client.billingType === 'hybrid') {
+          if (recurringContract) {
+            await transaction.recurringContract.update({
+              where: { id: recurringContract.id },
+              data: {
+                status: 'inactive',
+                suspendedReason: canceled ? 'cancelled' : 'client_inactive',
+              },
+            });
+          }
+          await transaction.payment.deleteMany({
+            where: {
+              clientId: client.id,
+              description: 'Mensalidade',
+              paid: false,
+              forecastStatus: 'projection',
             },
           });
-          await transaction.payment.updateMany({
-            where: {
-              recurringContractId: recurringContract.id,
-              month: { gt: getCurrentCompetence() },
-              paid: false,
-            },
-            data: { forecastStatus: 'projection' },
+        } else if (recurringContract && !recurringContract.requiresReview) {
+          await transaction.recurringContract.update({
+            where: { id: recurringContract.id },
+            data: { status: 'active', suspendedReason: null },
           });
         }
       });

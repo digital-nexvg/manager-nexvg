@@ -39,6 +39,7 @@ function normalizeClient(client: Partial<Client> & { id?: string }): Client {
     observations: client.observations ?? '',
     segment: client.segment ?? '',
     status: client.status ?? 'active',
+    billingType: client.billingType ?? 'monthly',
     payments: (client.payments ?? []).map((payment) => ({
       id: payment.id ?? generateId(),
       description: payment.description ?? '',
@@ -100,6 +101,7 @@ export async function createClient(client: Client): Promise<Client> {
     observations: normalized.observations ?? '',
     segment: normalized.segment ?? '',
     status: normalized.status,
+    billingType: normalized.billingType,
     customStatus: normalized.customStatus ?? '',
     journey: {
       notes: normalized.journey?.notes ?? '',
@@ -139,6 +141,7 @@ export async function updateClient(client: Client): Promise<Client> {
     observations: normalized.observations ?? '',
     segment: normalized.segment ?? '',
     status: normalized.status,
+    billingType: normalized.billingType,
     customStatus: normalized.customStatus ?? '',
     journey: {
       notes: normalized.journey?.notes ?? '',

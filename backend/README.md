@@ -27,7 +27,11 @@ Este diretório contém a estrutura inicial do backend do projeto com:
 
 ## Mensalidades recorrentes
 
-A migração `20261130190000_add_recurring_contracts` adiciona contratos e estados de previsão sem apagar pagamentos existentes. Contratos inferidos do histórico são criados como `needs_review`; revise os valores promocional e fixo na tela Financeiro antes de confirmar cada contrato. A geração de previsões vai até dezembro de 2027. A competência atual pode ser paga mesmo sem validação anterior; esse pagamento valida somente a competência seguinte, enquanto projeções futuras continuam bloqueadas até serem validadas.
+A migração `20261130190000_add_recurring_contracts` adiciona contratos e estados de previsão sem apagar pagamentos existentes. Contratos inferidos do histórico são criados como `needs_review`; revise os valores promocional e fixo na tela Financeiro antes de confirmar cada contrato.
+
+A migração `20261211180000_add_client_billing_type` classifica os clientes existentes como mensalistas. Clientes híbridos não geram mensalidades. Para mensalistas ativos, as previsões cobrem o mês atual e os seis meses seguintes; somente a primeira mensalidade e as precedidas por uma mensalidade paga podem ser marcadas como pagas. O pagamento da estrutura não valida mensalidades. A falta de pagamento não inativa o cliente automaticamente.
+
+Ao inativar um cliente ou mudar seu tipo para híbrido, as projeções não validadas são excluídas, mas mensalidades pagas, iniciais e validadas são preservadas. Uma mensalidade preservada pode ser paga sem reativar o cliente. A receita mensal prevista soma todas as mensalidades existentes; a RMPV soma as mensalidades disponíveis para pagamento ou já pagas, usando o valor fixo.
 
 Antes de aplicar a migração em produção, faça backup do banco e revise a lista de contratos legados que será inferida. O deploy do backend executa `prisma migrate deploy` no `prestart`.
 

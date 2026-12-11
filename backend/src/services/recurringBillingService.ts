@@ -1,8 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import {
-  getCompletedStructureCompetences,
   getClientSuspensionReason,
+  getForecastEndMonth,
   getForecastStatus,
   getNextMonthForecastStatus,
   getNextCompetence,
@@ -10,11 +10,8 @@ import {
   getPreviousCompetence,
   isUnpayableProjection,
   listCompetences,
-  shouldReactivateAfterRecentPayment,
-  shouldSuspendForMissingPayment,
 } from './recurringBillingRules';
 
-const FORECAST_END_MONTH = '2027-12';
 const BUSINESS_TIME_ZONE = 'America/Sao_Paulo';
 
 export type RecurringContractInput = {
@@ -180,62 +177,6 @@ async function reconcileRecurringContractsInTransaction(
   transaction: Prisma.TransactionClient,
   currentMonth: string,
 ): Promise<void> {
-  const previousMonth = getPreviousCompetence(currentMonth);
-
-  const structurePayments = await transaction.payment.findMany({
-    where: { description: { startsWith: 'Cobrança da estrutura' } },
-    select: {
-      clientId: true,
-      description: true,
-      structureGroupId: true,
-      createdMonth: true,
-      month: true,
-      dueDate: true,
-      paymentDate: true,
-      paid: true,
-    },
-  });
-  const completedStructureCompetences = getCompletedStructureCompetences(
-    structurePayments.map((payment) => ({
-      ...payment,
-      dueDate: payment.dueDate?.toISOString().slice(0, 10) ?? null,
-      paymentDate: payment.paymentDate?.toISOString().slice(0, 10) ?? null,
-    })),
-  );
-
-  const suspendedForNonpayment = await transaction.recurringContract.findMany({
-    where: { status: 'inactive', suspendedReason: 'nonpayment', requiresReview: false },
-    include: {
-      client: { include: { journeySteps: true } },
-      payments: { where: { description: 'Mensalidade' } },
-    },
-  });
-
-  for (const contract of suspendedForNonpayment) {
-    if (isClientCancelled(contract.client)) {
-      continue;
-    }
-
-    const currentPayment = contract.payments.find((payment) => getPaymentCompetence(payment) === currentMonth);
-    const previousPayment = contract.payments.find((payment) => getPaymentCompetence(payment) === previousMonth);
-
-    if (
-      currentPayment?.paid ||
-      previousPayment?.paid ||
-      completedStructureCompetences.has(`${contract.clientId}::${currentMonth}`) ||
-      completedStructureCompetences.has(`${contract.clientId}::${previousMonth}`)
-    ) {
-      await transaction.recurringContract.update({
-        where: { id: contract.id },
-        data: { status: 'active', suspendedReason: null },
-      });
-      await transaction.client.update({
-        where: { id: contract.clientId },
-        data: { status: 'active' },
-      });
-    }
-  }
-
   const contracts = await transaction.recurringContract.findMany({
     where: { status: 'active', requiresReview: false },
     include: {
@@ -244,6 +185,7 @@ async function reconcileRecurringContractsInTransaction(
         where: { description: 'Mensalidade' },
         orderBy: { month: 'asc' },
       },
+      rates: { orderBy: { effectiveFrom: 'asc' } },
     },
   });
 
@@ -253,21 +195,20 @@ async function reconcileRecurringContractsInTransaction(
       isClientCancelled(contract.client),
     );
 
-    if (suspensionReason) {
+    if (suspensionReason || contract.client.billingType === 'hybrid') {
       await transaction.recurringContract.update({
         where: { id: contract.id },
         data: {
           status: 'inactive',
-          suspendedReason: suspensionReason,
+          suspendedReason: suspensionReason ?? 'client_inactive',
         },
       });
-      await transaction.payment.updateMany({
+      await transaction.payment.deleteMany({
         where: {
           recurringContractId: contract.id,
-          month: { gt: currentMonth },
           paid: false,
+          forecastStatus: 'projection',
         },
-        data: { forecastStatus: 'projection' },
       });
       continue;
     }
@@ -278,66 +219,45 @@ async function reconcileRecurringContractsInTransaction(
         return month ? [[month, payment] as const] : [];
       }),
     );
-    const previousPayment = previousMonth >= contract.startedAtMonth ? paymentByMonth.get(previousMonth) : null;
-    const currentPayment = paymentByMonth.get(currentMonth);
-    const previousMonthAuthorized =
-      Boolean(previousPayment?.paid) ||
-      completedStructureCompetences.has(`${contract.clientId}::${previousMonth}`);
-    const currentMonthAuthorized =
-      Boolean(currentPayment?.paid) ||
-      completedStructureCompetences.has(`${contract.clientId}::${currentMonth}`);
-
-    if (
-      shouldSuspendForMissingPayment(
-        contract.startedAtMonth,
-        previousMonth,
-        previousMonthAuthorized,
-        currentMonthAuthorized,
-      )
-    ) {
-      await transaction.recurringContract.update({
-        where: { id: contract.id },
-        data: { status: 'inactive', suspendedReason: 'nonpayment' },
-      });
-      await transaction.client.update({
-        where: { id: contract.clientId },
-        data: { status: 'inactive' },
-      });
-      await transaction.payment.updateMany({
-        where: {
-          recurringContractId: contract.id,
-          month: { gte: currentMonth },
-          paid: false,
-        },
-        data: { forecastStatus: 'projection' },
-      });
-      continue;
-    }
-
     for (const monthlyPayment of contract.payments) {
       const month = getPaymentCompetence(monthlyPayment);
-      if (!month) {
+      if (!month || monthlyPayment.paid) {
         continue;
       }
+      const forecastStatus = getForecastStatus(
+        month,
+        contract.startedAtMonth,
+        Boolean(paymentByMonth.get(getPreviousCompetence(month))?.paid),
+      );
+      if (monthlyPayment.forecastStatus !== forecastStatus) {
+        await transaction.payment.update({
+          where: { id: monthlyPayment.id },
+          data: { forecastStatus },
+        });
+      }
+    }
 
-      const nextMonth = getNextCompetence(month);
-      if (nextMonth > FORECAST_END_MONTH) {
+    const start = currentMonth > contract.startedAtMonth ? currentMonth : contract.startedAtMonth;
+    for (const month of listCompetences(start, getForecastEndMonth(currentMonth))) {
+      if (paymentByMonth.has(month)) {
         continue;
       }
-
-      const nextPayment = paymentByMonth.get(nextMonth);
-
-      if (nextPayment && !nextPayment.paid) {
-        const forecastStatus = getNextMonthForecastStatus(
-          monthlyPayment.paid || completedStructureCompetences.has(`${contract.clientId}::${month}`),
-        );
-        if (nextPayment.forecastStatus !== forecastStatus) {
-          await transaction.payment.update({
-            where: { id: nextPayment.id },
-            data: { forecastStatus },
-          });
-        }
+      const applicableRates = contract.rates.filter((item) => item.effectiveFrom <= month);
+      const rate = applicableRates[applicableRates.length - 1];
+      if (!rate) {
+        continue;
       }
+      await ensureMonthlyPayment(transaction, {
+        clientId: contract.clientId,
+        contractId: contract.id,
+        month,
+        createdMonth: contract.startedAtMonth,
+        fixedValue: Number(rate.fixedValue),
+        promotionalValue: Number(rate.promotionalValue),
+        dueDay: rate.dueDay,
+        reason: rate.reason ?? '',
+        forecastStatus: getForecastStatus(month, contract.startedAtMonth, Boolean(paymentByMonth.get(getPreviousCompetence(month))?.paid)),
+      });
     }
   }
 
@@ -359,7 +279,7 @@ async function reconcileRecurringContractsInTransaction(
 
   for (const paymentsForMonth of legacyPaymentsByClientMonth.values()) {
     const monthlyPayment = paymentsForMonth[0];
-    if (monthlyPayment.client.status !== 'active' || isClientCancelled(monthlyPayment.client)) {
+    if (monthlyPayment.client.status !== 'active' || monthlyPayment.client.billingType === 'hybrid' || isClientCancelled(monthlyPayment.client)) {
       continue;
     }
 
@@ -369,18 +289,11 @@ async function reconcileRecurringContractsInTransaction(
     }
 
     const nextMonth = getNextCompetence(month);
-    if (nextMonth > FORECAST_END_MONTH) {
-      continue;
-    }
-
     const nextPayments = legacyPaymentsByClientMonth.get(`${monthlyPayment.clientId}::${nextMonth}`) ?? [];
     const nextPayment = nextPayments.find((payment) => !payment.paid);
 
     if (nextPayment) {
-      const forecastStatus = getNextMonthForecastStatus(
-        paymentsForMonth.some((payment) => payment.paid) ||
-          completedStructureCompetences.has(`${monthlyPayment.clientId}::${month}`),
-      );
+      const forecastStatus = getNextMonthForecastStatus(paymentsForMonth.some((payment) => payment.paid));
       if (nextPayment.forecastStatus !== forecastStatus) {
         await transaction.payment.update({
           where: { id: nextPayment.id },
@@ -407,8 +320,9 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
     throw new Error('A competência inicial não pode estar no passado.');
   }
 
-  if (input.effectiveFrom > FORECAST_END_MONTH) {
-    throw new Error(`A competência inicial não pode ser posterior a ${FORECAST_END_MONTH}.`);
+  const forecastEndMonth = getForecastEndMonth(getMonthKey());
+  if (input.effectiveFrom > forecastEndMonth) {
+    throw new Error(`A competência inicial não pode ser posterior a ${forecastEndMonth}.`);
   }
 
   if (
@@ -435,6 +349,9 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
 
     if (client.status !== 'active' || isClientCancelled(client)) {
       throw new Error('Não é possível gerar mensalidades para um cliente inativo ou cancelado.');
+    }
+    if (client.billingType === 'hybrid') {
+      throw new Error('Clientes híbridos não possuem mensalidade.');
     }
 
     const existing = await transaction.recurringContract.findUnique({
@@ -493,7 +410,7 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
       : existing?.rates.filter((item) => item.effectiveFrom !== input.effectiveFrom) ?? [];
     rates.push(rate);
 
-    for (const month of listCompetences(input.effectiveFrom, FORECAST_END_MONTH)) {
+    for (const month of listCompetences(input.effectiveFrom, forecastEndMonth)) {
       const monthlyRate = rates
         .filter((item) => item.effectiveFrom <= month)
         .sort((first, second) => second.effectiveFrom.localeCompare(first.effectiveFrom))[0];
@@ -539,7 +456,6 @@ export async function updateRecurringPayment(
   paymentDate?: string,
 ) {
   const currentMonth = getMonthKey();
-  const previousMonth = getPreviousCompetence(currentMonth);
 
   return prisma.$transaction(async (transaction) => {
     const payment = await transaction.payment.findFirst({
@@ -558,8 +474,8 @@ export async function updateRecurringPayment(
 
     const paymentMonth = payment.month || (payment.dueDate ? payment.dueDate.toISOString().slice(0, 7) : null);
 
-    if (isUnpayableProjection(payment.forecastStatus, payment.paid, paymentMonth, currentMonth)) {
-      throw new Error('Uma projeção futura não validada não pode ser registrada como pagamento.');
+    if (paid && isUnpayableProjection(payment.forecastStatus, payment.paid)) {
+      throw new Error('Uma mensalidade não validada não pode ser registrada como pagamento.');
     }
 
     const normalizedPaymentDate = paid ? paymentDate || getTodayDate() : null;
@@ -595,37 +511,11 @@ export async function updateRecurringPayment(
     }
 
     const nextMonth = getNextCompetence(paymentMonth);
-    const canReactivate = Boolean(
-      paid &&
-        contract &&
-        shouldReactivateAfterRecentPayment(
-          contract.status,
-          contract.suspendedReason,
-          paymentMonth,
-          previousMonth,
-          currentMonth,
-        ),
+    const contractIsActive = Boolean(
+      payment.client.status === 'active' && payment.client.billingType === 'monthly' &&
+        !isClientCancelled(payment.client) && (!contract || contract.status === 'active'),
     );
-
-    let contractIsActive = Boolean(
-      payment.client.status === 'active' && !isClientCancelled(payment.client) && (!contract || contract.status === 'active'),
-    );
-
-    if (canReactivate) {
-      if (contract && !isClientCancelled(payment.client)) {
-        await transaction.recurringContract.update({
-          where: { id: contract.id },
-          data: { status: 'active', suspendedReason: null },
-        });
-        await transaction.client.update({
-          where: { id: clientId },
-          data: { status: 'active' },
-        });
-        contractIsActive = true;
-      }
-    }
-
-    if (nextMonth <= FORECAST_END_MONTH && (contractIsActive || !paid)) {
+    if (contractIsActive || !paid) {
       const nextPayment = contract
         ? await transaction.payment.findUnique({
             where: {

@@ -1,4 +1,5 @@
 export type ClientStatus = 'active' | 'inactive' | 'waiting-entry';
+export type ClientBillingType = 'monthly' | 'hybrid';
 export type PaymentStatus = 'paid' | 'pending' | 'overdue';
 
 export type ClientJourneyStep = {
@@ -86,6 +87,7 @@ export type Client = {
   observations?: string;
   segment?: string;
   status: ClientStatus;
+  billingType: ClientBillingType;
   payments: Payment[];
   recurringContract?: RecurringContract;
   journey?: ClientJourney;
@@ -93,7 +95,7 @@ export type Client = {
 
 export type ClientFormData = Pick<
   Client,
-  'companyName' | 'responsible' | 'customStatus' | 'whatsapp' | 'address' | 'observations' | 'segment' | 'status'
+  'companyName' | 'responsible' | 'customStatus' | 'whatsapp' | 'address' | 'observations' | 'segment' | 'status' | 'billingType'
 >;
 
 export type DashboardMetricDetail = {

@@ -1,15 +1,10 @@
-import type { Client, DashboardMetric, DashboardSection, Expense, Payment, RecurringContract } from '../types';
+import type { DashboardMetric, DashboardSection, Expense, Payment } from '../types';
 import { formatDate, parseDateOnly } from '../utils/formatters';
 import { getClients } from './clientService';
 import { getExpenses } from './expenseService';
 import { getClientStatusKey } from '../utils/clientStatus';
 
 type PaymentWithClient = Payment & { clientId: string; clientName: string };
-type RecurringContractWithClient = {
-  clientId: string;
-  clientName: string;
-  contract: RecurringContract;
-};
 
 function getPaymentStatus(payment: Payment): 'paid' | 'pending' | 'overdue' {
   if (payment.paid) {
@@ -76,10 +71,10 @@ function getMonthShortLabel(date: Date): string {
   return `${label.charAt(0).toUpperCase()}${label.slice(1)}/${String(date.getFullYear()).slice(-2)}`;
 }
 
-// Mostra o histórico e as projeções contratuais até o fim de 2027.
 function getMonthOptions(): Date[] {
   const startDate = new Date(2026, 5, 1);
-  const endDate = new Date(2027, 11, 1);
+  const now = new Date();
+  const endDate = new Date(now.getFullYear(), now.getMonth() + 6, 1);
   const monthOptions: Date[] = [];
 
   for (let date = new Date(startDate); date <= endDate; date.setMonth(date.getMonth() + 1)) {
@@ -87,21 +82,6 @@ function getMonthOptions(): Date[] {
   }
 
   return monthOptions;
-}
-
-function getContractRate(contract: RecurringContract, monthKey: string) {
-  return contract.rates
-    .filter((rate) => rate.effectiveFrom <= monthKey)
-    .sort((first, second) => second.effectiveFrom.localeCompare(first.effectiveFrom))[0];
-}
-
-function isEligibleRecurringContract(client: Client): boolean {
-  return (
-    client.status === 'active' &&
-    getClientStatusKey(client) !== 'inactive' &&
-    client.recurringContract?.status === 'active' &&
-    !client.recurringContract.requiresReview
-  );
 }
 
 type StructureGroup = {
@@ -152,21 +132,16 @@ function hasStructureProductionCost(group: StructureGroup): boolean {
 // Núcleo de cálculo financeiro mensal: única fonte de verdade usada pela visão mensal e pela Visão Geral.
 function computeMonthFinancials(
   payments: PaymentWithClient[],
-  contracts: RecurringContractWithClient[],
   expenses: Expense[],
   monthDate: Date,
 ) {
   const monthKey = getMonthKey(monthDate);
-  const currentMonthKey = getMonthKey(new Date());
   const isBillableInSelectedMonth = (payment: PaymentWithClient) => {
     if (!isMonthlyPayment(payment)) {
       return true;
     }
 
-    const paymentMonth = payment.month || getMonthKey(parseDateOnly(payment.dueDate));
-    const isFutureProjection = payment.forecastStatus === 'projection' && paymentMonth > currentMonthKey;
-
-    return payment.paid || !isFutureProjection;
+    return payment.paid || payment.forecastStatus !== 'projection';
   };
   const billingMonthPayments = payments.filter(
     (payment) => isPaymentInDueMonth(payment, monthKey) && isBillableInSelectedMonth(payment),
@@ -203,15 +178,10 @@ function computeMonthFinancials(
   const contractedResourceValue = contractedRevenuePayments
     .filter((payment) => isResourcePayment(payment))
     .reduce((sum, payment) => sum + payment.value, 0);
-  const activeContractsForMonth = contracts
-    .map((item) => ({ ...item, rate: getContractRate(item.contract, monthKey) }))
-    .filter((item) => item.contract.status === 'active' && !item.contract.requiresReview && item.rate);
-  const monthlyPotentialValue = activeContractsForMonth.reduce((sum, item) => sum + (item.rate?.fixedValue ?? 0), 0);
-  const validatedMonthlyPayments = payments.filter(
-    (payment) =>
-      isMonthlyPayment(payment) &&
-      payment.month === monthKey &&
-      payment.forecastStatus === 'validated',
+  const monthlyPayments = payments.filter((payment) => isMonthlyPayment(payment) && isPaymentInDueMonth(payment, monthKey));
+  const monthlyPotentialValue = monthlyPayments.reduce((sum, payment) => sum + (payment.fixedValue ?? payment.value), 0);
+  const validatedMonthlyPayments = monthlyPayments.filter(
+    (payment) => payment.paid || payment.forecastStatus !== 'projection',
   );
   const validatedForecastValue = validatedMonthlyPayments.reduce(
     (sum, payment) => sum + (payment.fixedValue ?? payment.value),
@@ -257,8 +227,8 @@ function computeMonthFinancials(
     contractedRevenueValue,
     contractedStructureValue,
     contractedResourceValue,
-    activeContractsForMonth,
     monthlyPotentialValue,
+    monthlyPayments,
     validatedMonthlyPayments,
     validatedForecastValue,
     structureGroupsEndingInMonth,
@@ -276,7 +246,6 @@ function computeMonthFinancials(
 
 function buildMonthMetrics(
   payments: PaymentWithClient[],
-  contracts: RecurringContractWithClient[],
   expenses: Expense[],
   monthDate: Date,
 ): DashboardMetric[] {
@@ -296,8 +265,8 @@ function buildMonthMetrics(
     contractedRevenueValue,
     contractedStructureValue,
     contractedResourceValue,
-    activeContractsForMonth,
     monthlyPotentialValue,
+    monthlyPayments,
     validatedMonthlyPayments,
     validatedForecastValue,
     chargeableStructureGroupsEndingInMonth,
@@ -309,7 +278,7 @@ function buildMonthMetrics(
     netBillingValue,
     nextDuePayment,
     monthPaymentList,
-  } = computeMonthFinancials(payments, contracts, expenses, monthDate);
+  } = computeMonthFinancials(payments, expenses, monthDate);
 
   const buildPaymentDetails = (list: PaymentWithClient[]) =>
     list.map((payment) => ({
@@ -327,20 +296,20 @@ function buildMonthMetrics(
       details: buildPaymentDetails(billingMonthPayments),
     },
     {
-      title: 'Mensalidades Previstas',
+      title: 'Receita Mensal Prevista',
       value: formatCurrency(monthlyPotentialValue),
-      subtitle: `${activeContractsForMonth.length} clientes com contrato recorrente ativo`,
+      subtitle: `${new Set(monthlyPayments.map((payment) => payment.clientId)).size} clientes com mensalidade prevista`,
       tone: 'warning',
       icon: '↻',
-      details: activeContractsForMonth.map((item) => ({
-        label: item.clientName,
-        value: `${formatCurrency(item.rate?.fixedValue ?? 0)} • Contrato recorrente`,
+      details: monthlyPayments.map((payment) => ({
+        label: payment.clientName,
+        value: `${formatCurrency(payment.fixedValue ?? payment.value)} • Mensalidade`,
       })),
     },
     {
-      title: 'Faturamento Previsto Validado',
+      title: 'Receita Mensal Prevista Validada (RMPV)',
       value: formatCurrency(validatedForecastValue),
-      subtitle: `${validatedMonthlyPayments.length} clientes validaram a continuidade no mês anterior`,
+      subtitle: `${new Set(validatedMonthlyPayments.map((payment) => payment.clientId)).size} clientes com mensalidade disponível ou paga`,
       tone: 'positive',
       icon: '✓',
       details: validatedMonthlyPayments.map((payment) => ({
@@ -428,14 +397,6 @@ export async function getDashboardSections(): Promise<DashboardSection[]> {
   const payments = clients.flatMap((client) =>
     client.payments.map((payment) => ({ ...payment, clientId: client.id, clientName: client.companyName })),
   );
-  const contracts = clients
-    .filter(isEligibleRecurringContract)
-    .flatMap((client) =>
-      client.recurringContract
-        ? [{ clientId: client.id, clientName: client.companyName, contract: client.recurringContract }]
-        : [],
-    );
-
   const activeClients = clients.filter((client) => client.status === 'active' && getClientStatusKey(client) !== 'inactive').length;
   const inactiveClients = clients.length - activeClients;
 
@@ -443,7 +404,7 @@ export async function getDashboardSections(): Promise<DashboardSection[]> {
 
   const monthSections = monthOptions.map((monthDate) => ({
     title: `Mês ${getMonthLabel(monthDate)}`,
-    metrics: buildMonthMetrics(payments, contracts, expenses, monthDate),
+    metrics: buildMonthMetrics(payments, expenses, monthDate),
   }));
 
   return [
@@ -538,17 +499,10 @@ export async function getOverviewFinancialData(): Promise<OverviewFinancialData>
   const payments = clients.flatMap((client) =>
     client.payments.map((payment) => ({ ...payment, clientId: client.id, clientName: client.companyName })),
   );
-  const contracts = clients
-    .filter(isEligibleRecurringContract)
-    .flatMap((client) =>
-      client.recurringContract
-        ? [{ clientId: client.id, clientName: client.companyName, contract: client.recurringContract }]
-        : [],
-    );
   const monthOptions = getMonthOptions();
 
   const points: MonthlyFinancialPoint[] = monthOptions.map((monthDate) => {
-    const financials = computeMonthFinancials(payments, contracts, expenses, monthDate);
+    const financials = computeMonthFinancials(payments, expenses, monthDate);
 
     return {
       monthKey: financials.monthKey,
@@ -562,8 +516,8 @@ export async function getOverviewFinancialData(): Promise<OverviewFinancialData>
       resultado: financials.netBillingValue,
       mensalidadesPrevistas: financials.monthlyPotentialValue,
       faturamentoPrevistoValidado: financials.validatedForecastValue,
-      mensalidadesPrevistasClientes: financials.activeContractsForMonth.length,
-      previsaoValidadaClientes: financials.validatedMonthlyPayments.length,
+      mensalidadesPrevistasClientes: new Set(financials.monthlyPayments.map((payment) => payment.clientId)).size,
+      previsaoValidadaClientes: new Set(financials.validatedMonthlyPayments.map((payment) => payment.clientId)).size,
     };
   });
 
@@ -574,7 +528,7 @@ export async function getOverviewFinancialData(): Promise<OverviewFinancialData>
     currentYear === NEXVG_START_DATE.getFullYear()
       ? getMonthKey(NEXVG_START_DATE)
       : `${currentYear}-01`;
-  const annualEndKey = `${Math.min(currentYear, 2027)}-12`;
+  const annualEndKey = `${currentYear}-12`;
   const todayKey = getMonthKey(now);
   const currentBoundKey = todayKey < annualEndKey ? todayKey : annualEndKey;
 

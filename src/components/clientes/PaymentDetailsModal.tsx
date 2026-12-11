@@ -11,6 +11,9 @@ function getPaymentStatus(payment: Payment) {
   if (payment.paid) {
     return 'Pago';
   }
+  if (payment.forecastStatus === 'projection') {
+    return 'Não validada';
+  }
 
   const diffInDays = Math.ceil((new Date(payment.dueDate).getTime() - new Date().getTime()) / 86400000);
 
@@ -26,7 +29,7 @@ export function PaymentDetailsModal({ isOpen, client, onClose }: PaymentDetailsM
     return null;
   }
 
-  const pendingPayments = client.payments.filter((payment) => !payment.paid);
+  const pendingPayments = client.payments.filter((payment) => !payment.paid && payment.forecastStatus !== 'projection');
   const nextPayment = pendingPayments
     .slice()
     .sort((first, second) => new Date(first.dueDate).getTime() - new Date(second.dueDate).getTime())[0];
@@ -68,7 +71,7 @@ export function PaymentDetailsModal({ isOpen, client, onClose }: PaymentDetailsM
                 <span>R$ {payment.value.toFixed(2)}</span>
                 <span>Motivo: {payment.reason || '—'}</span>
                 <span>{formatDate(payment.dueDate)}</span>
-                <span>{payment.paid ? 'Pago' : 'Em aberto'}</span>
+                <span>{getPaymentStatus(payment)}</span>
               </div>
             ))}
           </div>
