@@ -30,6 +30,7 @@ async function fetchClientsFromApi(): Promise<Client[]> {
 function normalizeClient(client: Partial<Client> & { id?: string }): Client {
   return {
     id: client.id ?? generateId(),
+    createdAt: client.createdAt,
     companyName: client.companyName ?? '',
     responsible: client.responsible ?? '',
     whatsapp: client.whatsapp ?? '',
@@ -56,6 +57,7 @@ function normalizeClient(client: Partial<Client> & { id?: string }): Client {
       status: payment.status ?? (payment.paid ? 'paid' : 'pending'),
       recurringContractId: payment.recurringContractId,
       forecastStatus: payment.forecastStatus,
+      manuallyValidated: payment.manuallyValidated,
     })),
     recurringContract: client.recurringContract
       ? {

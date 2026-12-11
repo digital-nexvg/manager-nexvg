@@ -32,6 +32,7 @@ export type Payment = {
   status?: PaymentStatus;
   recurringContractId?: string;
   forecastStatus?: 'initial' | 'projection' | 'validated';
+  manuallyValidated?: boolean;
 };
 
 export type RecurringContractRate = {
@@ -78,6 +79,7 @@ export type ExpenseFormData = Pick<Expense, 'value' | 'expenseDate' | 'reason' |
 
 export type Client = {
   id: string;
+  createdAt?: string;
   companyName: string;
   responsible: string;
   whatsapp?: string;

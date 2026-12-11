@@ -237,7 +237,7 @@ export function LeadsPage({ notificationCount = 0, isMobile = false, isCollapsib
   };
 
   return (
-    <section className="leads-page">
+    <section className="leads-page" id="leads">
       <div className="leads-page__header">
         <div>
           <p className="section-tag">Leads</p>

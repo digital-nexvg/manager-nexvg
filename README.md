@@ -1,5 +1,9 @@
 # React + TypeScript + Vite
 
+## Clientes e financeiro
+
+Abra **Clientes** ou **Financeiro > Clientes** para pesquisar e filtrar a carteira por situação, tipo e segmento. A ordenação permite usar a data de cadastro (mais recente ou mais antiga) ou o nome; cadastros sem data aparecem ao final da ordenação por data. No financeiro, também é possível filtrar clientes com cobranças em aberto, vencidas ou não validadas.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

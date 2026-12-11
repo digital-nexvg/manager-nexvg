@@ -136,7 +136,7 @@ async function ensureMonthlyPayment(
         promotionalValue: data.promotionalValue,
         dueDate: data.dueDate,
         createdMonth: data.createdMonth,
-        forecastStatus: data.forecastStatus,
+        forecastStatus: linkedPayment.manuallyValidated ? 'validated' : data.forecastStatus,
       },
     });
   }
@@ -158,7 +158,7 @@ async function ensureMonthlyPayment(
         reason: legacyPayment.reason ?? data.reason,
         fixedValue: legacyPayment.fixedValue ?? data.fixedValue,
         promotionalValue: legacyPayment.promotionalValue ?? data.promotionalValue,
-        forecastStatus: input.forecastStatus,
+        forecastStatus: legacyPayment.manuallyValidated ? 'validated' : input.forecastStatus,
         ...(!legacyPayment.paid
           ? {
               value: data.value,
@@ -224,7 +224,7 @@ async function reconcileRecurringContractsInTransaction(
       if (!month || monthlyPayment.paid) {
         continue;
       }
-      const forecastStatus = getForecastStatus(
+      const forecastStatus = monthlyPayment.manuallyValidated ? 'validated' : getForecastStatus(
         month,
         contract.startedAtMonth,
         Boolean(paymentByMonth.get(getPreviousCompetence(month))?.paid),
@@ -290,7 +290,7 @@ async function reconcileRecurringContractsInTransaction(
 
     const nextMonth = getNextCompetence(month);
     const nextPayments = legacyPaymentsByClientMonth.get(`${monthlyPayment.clientId}::${nextMonth}`) ?? [];
-    const nextPayment = nextPayments.find((payment) => !payment.paid);
+    const nextPayment = nextPayments.find((payment) => !payment.paid && !payment.manuallyValidated);
 
     if (nextPayment) {
       const forecastStatus = getNextMonthForecastStatus(paymentsForMonth.some((payment) => payment.paid));
@@ -309,6 +309,63 @@ export async function reconcileRecurringContracts(): Promise<void> {
   await prisma.$transaction((transaction) =>
     reconcileRecurringContractsInTransaction(transaction, currentMonth),
   );
+}
+
+export async function setManualPaymentValidation(clientId: string, paymentId: string, validate: boolean) {
+  return prisma.$transaction(async (transaction) => {
+    const payment = await transaction.payment.findFirst({
+      where: { id: paymentId, clientId },
+      include: { recurringContract: true },
+    });
+    if (!payment || payment.description !== 'Mensalidade') {
+      throw new Error('Mensalidade não encontrada.');
+    }
+    if (payment.paid) {
+      throw new Error('Não é possível alterar a validação de uma mensalidade paga.');
+    }
+    if (validate && payment.forecastStatus !== 'projection') {
+      throw new Error('Somente mensalidades não validadas podem ser liberadas manualmente.');
+    }
+    if (!validate && !payment.manuallyValidated) {
+      throw new Error('Esta mensalidade não possui validação manual.');
+    }
+
+    let forecastStatus: 'initial' | 'projection' | 'validated' = 'validated';
+    if (!validate) {
+      const month = getPaymentCompetence(payment);
+      if (!month) {
+        throw new Error('A mensalidade não possui uma competência válida.');
+      }
+      const previousMonth = getPreviousCompetence(month);
+      const previousPayment = await transaction.payment.findFirst({
+        where: {
+          clientId,
+          description: 'Mensalidade',
+          month: previousMonth,
+          paid: true,
+          recurringContractId: payment.recurringContractId,
+        },
+      });
+      forecastStatus = payment.recurringContract
+        ? getForecastStatus(month, payment.recurringContract.startedAtMonth, Boolean(previousPayment))
+        : getNextMonthForecastStatus(Boolean(previousPayment));
+    }
+
+    const updated = await transaction.payment.updateMany({
+      where: {
+        id: payment.id,
+        clientId,
+        paid: false,
+        manuallyValidated: payment.manuallyValidated,
+        forecastStatus: payment.forecastStatus,
+      },
+      data: { manuallyValidated: validate, forecastStatus },
+    });
+    if (!updated.count) {
+      throw new Error('A mensalidade foi alterada. Atualize a página e tente novamente.');
+    }
+    return payment.id;
+  });
 }
 
 export async function saveRecurringContract(clientId: string, input: RecurringContractInput) {
@@ -535,7 +592,7 @@ export async function updateRecurringPayment(
             orderBy: [{ paid: 'desc' }, { createdAt: 'asc' }],
           });
 
-      if (nextPayment && !nextPayment.paid) {
+      if (nextPayment && !nextPayment.paid && !nextPayment.manuallyValidated) {
         await transaction.payment.update({
           where: { id: nextPayment.id },
           data: {

@@ -43,7 +43,10 @@ export function ClientTable({ clients, onEdit, onDelete, onSaveJourney, editingI
         <thead>
           <tr>
             <th>Empresa</th>
-            <th>Status</th>
+            <th>Tipo</th>
+            <th>Segmento</th>
+            <th>Situação</th>
+            <th>Cadastro</th>
           </tr>
         </thead>
 
@@ -57,7 +60,7 @@ export function ClientTable({ clients, onEdit, onDelete, onSaveJourney, editingI
 
             return (
               <Fragment key={client.id}>
-              <tr className="client-table__summary-row">
+              <tr className={`client-table__summary-row${getClientStatusKey(client) === 'inactive' ? ' is-inactive' : ''}`}>
                 <td>
                   <button
                     type="button"
@@ -69,16 +72,20 @@ export function ClientTable({ clients, onEdit, onDelete, onSaveJourney, editingI
                   >
                     {client.companyName}
                   </button>
+                  <span className="client-table__responsible">{client.responsible || 'Sem responsável'}</span>
                 </td>
+                <td><span className={`client-type client-type--${client.billingType}`}>{client.billingType === 'hybrid' ? 'Híbrido' : 'Mensalista'}</span></td>
+                <td>{client.segment || '—'}</td>
                 <td>
                   <span className={`status-badge status-badge--${getClientStatusKey(client)}`}>
                     {getClientStatusLabel(client)}
                   </span>
                 </td>
+                <td>{client.createdAt ? formatDate(client.createdAt.slice(0, 10)) : '—'}</td>
               </tr>
               {isExpanded ? (
                 <tr className="client-table__details-row">
-                  <td colSpan={2} className="client-table__details-cell">
+                  <td colSpan={5} className="client-table__details-cell">
                     <div className="client-table__details" id={`client-details-${client.id}`}>
                       <div className="client-table__details-grid">
                         <div className="client-table__detail">

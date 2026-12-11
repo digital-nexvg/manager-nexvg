@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { ClientForm } from '../components/clientes/ClientForm';
 import { ClientTable } from '../components/clientes/ClientTable';
 import { SegmentForm } from '../components/clientes/SegmentForm';
-import { SearchInput } from '../components/common/SearchInput';
+import { ClientFilters } from '../components/clientes/ClientFilters';
 import { createClient, deleteClient, getClients, updateClient } from '../services/clientService';
 import { getSegments } from '../services/segmentService';
 import type { Client, ClientFormData } from '../types';
 import { getClientJourneyCompletionStatus } from '../utils/clientJourney';
 import { getClientStatusKey } from '../utils/clientStatus';
+import { defaultClientFilters, filterAndSortClients } from '../utils/clientFilters';
 import { generateId } from '../utils/id';
 
 const createEmptyForm = (segment = ''): ClientFormData => ({
@@ -24,15 +25,12 @@ const createEmptyForm = (segment = ''): ClientFormData => ({
 
 export function ClientesPage() {
   const [clients, setClients] = useState<Client[]>([]);
-  const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState(defaultClientFilters);
   const [formData, setFormData] = useState<ClientFormData>(createEmptyForm());
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showSegmentForm, setShowSegmentForm] = useState(false);
   const [isClientsVisible, setIsClientsVisible] = useState(false);
-  const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'new' | 'inactive'>('all');
-  const [segmentFilter, setSegmentFilter] = useState('');
   useEffect(() => {
     const refreshClients = async () => {
       const nextClients = await getClients();
@@ -47,37 +45,9 @@ export function ClientesPage() {
     };
   }, []);
 
-  const searchedClients = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase();
-
-    return clients.filter((client) => {
-      if (segmentFilter && (client.segment ?? '') !== segmentFilter) {
-        return false;
-      }
-
-      if (!normalizedSearch) {
-        return true;
-      }
-
-      return [client.companyName, client.responsible, client.email, client.whatsapp, client.address]
-        .filter(Boolean)
-        .some((value) => value?.toLowerCase().includes(normalizedSearch));
-    });
-  }, [clients, search, segmentFilter]);
-
-  const statusCounts = useMemo(() => {
-    const counts = { all: searchedClients.length, active: 0, new: 0, inactive: 0 };
-
-    searchedClients.forEach((client) => {
-      const key = getClientStatusKey(client);
-
-      if (key === 'inactive') counts.inactive += 1;
-      else if (key === 'new') counts.new += 1;
-      else if (key === 'active') counts.active += 1;
-    });
-
-    return counts;
-  }, [searchedClients]);
+  const filteredClients = useMemo(() => filterAndSortClients(clients, filters), [clients, filters]);
+  const inactiveCount = clients.filter((client) => getClientStatusKey(client) === 'inactive').length;
+  const hybridCount = clients.filter((client) => client.billingType === 'hybrid').length;
 
   const segmentOptions = useMemo(
     () =>
@@ -86,30 +56,6 @@ export function ClientesPage() {
         .sort((first, second) => first.localeCompare(second, 'pt-BR')),
     [clients],
   );
-
-  const { activeClients, inactiveClients } = useMemo(() => {
-    const inactive = searchedClients.filter((client) => getClientStatusKey(client) === 'inactive');
-    const active = searchedClients.filter((client) => {
-      const key = getClientStatusKey(client);
-
-      if (key === 'inactive') return false;
-      return statusFilter === 'all' || key === statusFilter;
-    });
-
-    return {
-      activeClients: statusFilter === 'inactive' ? [] : active,
-      inactiveClients: statusFilter === 'all' || statusFilter === 'inactive' ? inactive : [],
-    };
-  }, [searchedClients, statusFilter]);
-
-  const activeFiltersCount = (statusFilter !== 'all' ? 1 : 0) + (segmentFilter ? 1 : 0);
-
-  const statusFilterOptions = [
-    { value: 'all', label: 'Todos', count: statusCounts.all },
-    { value: 'active', label: 'Ativos', count: statusCounts.active },
-    { value: 'new', label: 'Novos', count: statusCounts.new },
-    { value: 'inactive', label: 'Inativos', count: statusCounts.inactive },
-  ] as const;
 
   const handleChange = (field: keyof ClientFormData, value: string) => {
     setFormData((current) => ({ ...current, [field]: value }));
@@ -141,6 +87,7 @@ export function ClientesPage() {
 
     const payload: Client = {
       id: editingId ?? generateId(),
+      createdAt: existingClient?.createdAt,
       ...formData,
       email: existingClient?.email,
       payments: existingClient?.payments ?? [],
@@ -221,30 +168,19 @@ export function ClientesPage() {
   );
 
   return (
-    <section className="clients-page">
+    <section className="clients-page" id="clientes">
       <div className="clients-page__header">
         <div>
           <p className="section-tag">Clientes</p>
-          <h1>Cadastro e gestão de clientes</h1>
+          <h1>Clientes</h1>
         </div>
 
         <div className="clients-page__actions">
-          <SearchInput
-            value={search}
-            onChange={(value) => {
-              setSearch(value);
-              if (value.trim()) {
-                setIsClientsVisible(true);
-              }
-            }}
-            placeholder="Buscar por empresa, responsável ou contato"
-          />
-
-          <button type="button" className="btn btn--secondary" onClick={handleOpenAddClient}>
-            Adicionar cliente
+          <button type="button" className="btn btn--primary" onClick={handleOpenAddClient}>
+            + Adicionar cliente
           </button>
 
-          <button type="button" className="btn btn--primary" onClick={handleOpenSegmentForm}>
+          <button type="button" className="btn btn--secondary" onClick={handleOpenSegmentForm}>
             Criar segmento
           </button>
         </div>
@@ -253,9 +189,8 @@ export function ClientesPage() {
       <div className="clients-page__content clients-page__content--single">
         <div className="clients-page__hero">
           <div className="clients-page__hero-copy">
-            <p className="section-tag">Gestão</p>
-            <h2>Clientes cadastrados e cadastro</h2>
-            <p>Visualize e gerencie os clientes somente quando precisar.</p>
+            <h2>Carteira de clientes</h2>
+            <p>{clients.length} cadastrados · {inactiveCount} inativos · {hybridCount} híbridos</p>
           </div>
 
           <button type="button" className="btn btn--primary" onClick={() => setIsClientsVisible((current) => !current)}>
@@ -295,92 +230,25 @@ export function ClientesPage() {
 
             <div className="clients-page__table-card">
               <div className="clients-page__list-head">
-                <h2>Clientes cadastrados</h2>
-                <button
-                  type="button"
-                  className={`btn ${isFilterOpen || activeFiltersCount ? 'btn--primary' : 'btn--secondary'}`}
-                  aria-expanded={isFilterOpen}
-                  onClick={() => setIsFilterOpen((current) => !current)}
-                >
-                  Filtros{activeFiltersCount ? ` (${activeFiltersCount})` : ''}
+                <div>
+                  <h2>Clientes cadastrados</h2>
+                  <p className="manager-results" aria-live="polite">{filteredClients.length} de {clients.length} clientes</p>
+                </div>
+                <button type="button" className="btn btn--ghost btn--small" onClick={() => setFilters(defaultClientFilters)}>
+                  Limpar filtros
                 </button>
               </div>
 
-              {isFilterOpen ? (
-                <div className="clients-filter">
-                  <div className="clients-filter__group" role="group" aria-label="Filtrar por situação">
-                    {statusFilterOptions.map((option) => (
-                      <button
-                        key={option.value}
-                        type="button"
-                        className={`clients-filter__chip${statusFilter === option.value ? ' is-active' : ''}`}
-                        aria-pressed={statusFilter === option.value}
-                        onClick={() => setStatusFilter(option.value)}
-                      >
-                        {option.label} <span>{option.count}</span>
-                      </button>
-                    ))}
-                  </div>
-
-                  <label className="clients-filter__segment">
-                    <span>Segmento</span>
-                    <select value={segmentFilter} onChange={(event) => setSegmentFilter(event.target.value)}>
-                      <option value="">Todos os segmentos</option>
-                      {segmentOptions.map((segment) => (
-                        <option key={segment} value={segment}>
-                          {segment}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  {activeFiltersCount ? (
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--small"
-                      onClick={() => {
-                        setStatusFilter('all');
-                        setSegmentFilter('');
-                      }}
-                    >
-                      Limpar filtros
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {statusFilter !== 'inactive' ? (
+              <ClientFilters value={filters} segments={segmentOptions} onChange={setFilters} />
                 <ClientTable
-                  clients={activeClients}
+                  clients={filteredClients}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
                   onSaveJourney={handleSaveJourney}
                   editingId={showForm ? editingId : null}
                   renderEditor={renderEditor}
                 />
-              ) : null}
             </div>
-
-            {inactiveClients.length ? (
-              <div className="clients-page__table-card clients-page__table-card--inactive">
-                <div className="clients-page__list-head">
-                  <h2>Clientes inativos</h2>
-                  <span className="clients-page__count">{inactiveClients.length}</span>
-                </div>
-                <ClientTable
-                  clients={inactiveClients}
-                  onEdit={handleEdit}
-                  onDelete={handleDelete}
-                  onSaveJourney={handleSaveJourney}
-                  editingId={showForm ? editingId : null}
-                  renderEditor={renderEditor}
-                />
-              </div>
-            ) : statusFilter === 'inactive' ? (
-              <div className="clients-page__table-card">
-                <p className="empty-state">Nenhum cliente inativo encontrado.</p>
-              </div>
-            ) : null}
           </>
         ) : null}
       </div>

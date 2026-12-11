@@ -3,7 +3,7 @@ import test from 'node:test';
 import { request, response } from 'express';
 import { clientController } from '../controllers/clientController';
 import { prisma } from '../config/prisma';
-import { getCurrentCompetence, updateRecurringPayment } from './recurringBillingService';
+import { getCurrentCompetence, reconcileRecurringContracts, setManualPaymentValidation, updateRecurringPayment } from './recurringBillingService';
 import {
   getClientSuspensionReason,
   getForecastEndMonth,
@@ -61,6 +61,7 @@ test('paying the first month generates the rolling forecast and validates only t
     id: string; clientId: string; recurringContractId: string; month: string;
     description: string; dueDate: Date; paid: boolean; forecastStatus: string;
     promotionalValue: number; fixedValue: number; value: number;
+    manuallyValidated?: boolean;
   };
   const payments: MockPayment[] = [{
     id: 'first', clientId: 'client', recurringContractId: 'contract', month,
@@ -69,8 +70,10 @@ test('paying the first month generates the rolling forecast and validates only t
   }];
   const transaction = {
     payment: {
-      findFirst: async (args: { where: { id?: string } }) => {
-        const found = payments.find((payment) => payment.id === args.where.id);
+      findFirst: async (args: { where: { id?: string; month?: string; paid?: boolean } }) => {
+        const found = payments.find((payment) =>
+          args.where.id ? payment.id === args.where.id : payment.month === args.where.month && payment.paid === args.where.paid,
+        );
         return found ? { ...found, client, recurringContract: contract } : null;
       },
       findUnique: async (args: { where: { recurringContractId_month: { month: string } } }) =>
@@ -81,6 +84,12 @@ test('paying the first month generates the rolling forecast and validates only t
         assert.ok(found);
         Object.assign(found, args.data);
         return found;
+      },
+      updateMany: async (args: { where: { id: string }; data: Partial<MockPayment> }) => {
+        const found = payments.find((payment) => payment.id === args.where.id && !payment.paid);
+        if (!found) return { count: 0 };
+        Object.assign(found, args.data);
+        return { count: 1 };
       },
       create: async (args: { data: Omit<MockPayment, 'id'> }) => {
         const created = { ...args.data, id: args.data.month };
@@ -103,6 +112,23 @@ test('paying the first month generates the rolling forecast and validates only t
     assert.equal(payments[2].forecastStatus, 'projection');
     assert.equal(payments[6].month, getForecastEndMonth(month));
     await assert.rejects(updateRecurringPayment('client', payments[2].id, true), /não validada/);
+    await setManualPaymentValidation('client', payments[2].id, true);
+    await reconcileRecurringContracts();
+    assert.equal(payments[2].forecastStatus, 'validated');
+    assert.equal(payments[2].manuallyValidated, true);
+    await updateRecurringPayment('client', payments[2].id, true, `${month}-10`);
+    assert.equal(payments[2].paid, true);
+    assert.equal(payments[3].forecastStatus, 'validated');
+    await updateRecurringPayment('client', payments[2].id, false);
+    assert.equal(payments[2].forecastStatus, 'validated');
+    assert.equal(payments[2].manuallyValidated, true);
+    await setManualPaymentValidation('client', payments[2].id, false);
+    assert.equal(payments[2].forecastStatus, 'projection');
+    await setManualPaymentValidation('client', payments[2].id, true);
+    await updateRecurringPayment('client', payments[1].id, true, `${month}-10`);
+    await setManualPaymentValidation('client', payments[2].id, false);
+    assert.equal(payments[2].forecastStatus, 'validated');
+    await assert.rejects(setManualPaymentValidation('client', payments[1].id, false), /mensalidade paga/);
     assert.equal(client.status, 'active');
 
     client.status = 'inactive';
@@ -122,7 +148,7 @@ test('inactivating a client removes only unpaid unvalidated monthly forecasts', 
   const payments = [
     { id: 'paid', clientId: 'client', description: 'Mensalidade', paid: true, forecastStatus: 'projection' },
     { id: 'initial', clientId: 'client', description: 'Mensalidade', paid: false, forecastStatus: 'initial' },
-    { id: 'validated', clientId: 'client', description: 'Mensalidade', paid: false, forecastStatus: 'validated' },
+    { id: 'validated', clientId: 'client', description: 'Mensalidade', paid: false, forecastStatus: 'validated', manuallyValidated: true },
     { id: 'projection', clientId: 'client', description: 'Mensalidade', paid: false, forecastStatus: 'projection' },
     { id: 'structure', clientId: 'client', description: 'Cobrança da estrutura', paid: false, forecastStatus: 'projection' },
   ];

@@ -22,8 +22,6 @@ export function DashboardOverview({ onToggleMenu, isMobile = false, mobileMenu }
   const [sections, setSections] = useState<Awaited<ReturnType<typeof getDashboardSections>>>([]);
   const [selectedMetric, setSelectedMetric] = useState<{ sectionTitle: string; metric: DashboardMetric } | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string>(getMonthTitle(new Date()));
-  const [isPreviousMonthsOpen, setIsPreviousMonthsOpen] = useState(false);
-  const [isFutureMonthsOpen, setIsFutureMonthsOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'mensal' | 'geral'>('mensal');
 
   useEffect(() => {
@@ -62,12 +60,11 @@ export function DashboardOverview({ onToggleMenu, isMobile = false, mobileMenu }
     return index >= 0 ? index : 0;
   }, [currentMonthTitle, monthSections]);
   const visibleMonthSections = useMemo(() => monthSections.slice(currentMonthIndex, currentMonthIndex + 1), [currentMonthIndex, monthSections]);
-  const previousMonthSections = useMemo(() => monthSections.slice(0, currentMonthIndex), [currentMonthIndex, monthSections]);
-  const futureMonthSections = useMemo(() => monthSections.slice(currentMonthIndex + 1), [currentMonthIndex, monthSections]);
   const selectedSection = monthSections.find((section) => section.title === selectedMonth) ?? visibleMonthSections[0] ?? monthSections[0] ?? null;
+  const selectedIndex = monthSections.findIndex((section) => section.title === selectedSection?.title);
 
   return (
-    <section className="dashboard-shell" key={refreshKey}>
+    <section className="dashboard-shell" id="dashboard" key={refreshKey}>
       <DashboardHeader
         title="NEXVG Manager"
         subtitle="Resumo financeiro e operacional em um só lugar."
@@ -94,7 +91,7 @@ export function DashboardOverview({ onToggleMenu, isMobile = false, mobileMenu }
           className={`btn ${viewMode === 'geral' ? 'btn--primary' : 'btn--secondary'}`}
           onClick={() => setViewMode('geral')}
         >
-          📊 Visão geral
+          Visão geral
         </button>
       </div>
 
@@ -102,102 +99,20 @@ export function DashboardOverview({ onToggleMenu, isMobile = false, mobileMenu }
         <FinancialOverview />
       ) : (
         <>
-          <div className="dashboard-section">
-        <div className="dashboard-month-nav__top">
-          <div className="dashboard-month-nav__labels">
-            <span className="dashboard-month-nav__label">Mês atual</span>
-            {previousMonthSections.length ? (
-              <button
-                type="button"
-                className="btn btn--ghost dashboard-month-nav__toggle"
-                onClick={() => setIsPreviousMonthsOpen((current) => !current)}
-              >
-                Meses anteriores
-              </button>
-            ) : null}
-            {futureMonthSections.length ? (
-              <button
-                type="button"
-                className="btn btn--ghost dashboard-month-nav__toggle"
-                onClick={() => setIsFutureMonthsOpen((current) => !current)}
-              >
-                Meses posteriores
-              </button>
+          <div className="manager-month-picker">
+            <label htmlFor="dashboard-month">Competência</label>
+            <button type="button" className="btn btn--secondary btn--small" aria-label="Mês anterior"
+              disabled={selectedIndex <= 0} onClick={() => setSelectedMonth(monthSections[selectedIndex - 1].title)}>‹</button>
+            <select id="dashboard-month" value={selectedSection?.title ?? ''} onChange={(event) => setSelectedMonth(event.target.value)}>
+              {monthSections.map((section) => <option key={section.title} value={section.title}>{section.title.replace('Mês ', '')}</option>)}
+            </select>
+            <button type="button" className="btn btn--secondary btn--small" aria-label="Próximo mês"
+              disabled={selectedIndex < 0 || selectedIndex >= monthSections.length - 1}
+              onClick={() => setSelectedMonth(monthSections[selectedIndex + 1].title)}>›</button>
+            {selectedSection?.title !== currentMonthTitle ? (
+              <button type="button" className="btn btn--ghost btn--small" onClick={() => setSelectedMonth(currentMonthTitle)}>Mês atual</button>
             ) : null}
           </div>
-        </div>
-
-        <div className="dashboard-month-nav">
-          {visibleMonthSections.map((section) => (
-            <button
-              key={section.title}
-              type="button"
-              className={`btn ${selectedSection?.title === section.title ? 'btn--primary' : 'btn--secondary'}`}
-              onClick={() => setSelectedMonth(section.title)}
-            >
-              {section.title.replace('Mês ', '')}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {isPreviousMonthsOpen ? (
-        <div className="dashboard-month-modal__backdrop" onClick={() => setIsPreviousMonthsOpen(false)}>
-          <div className="dashboard-month-modal" onClick={(event) => event.stopPropagation()}>
-            <div className="dashboard-month-modal__header">
-              <h3>Meses anteriores</h3>
-              <button type="button" className="btn btn--ghost" onClick={() => setIsPreviousMonthsOpen(false)} aria-label="Fechar meses anteriores">
-                ×
-              </button>
-            </div>
-
-            <div className="dashboard-month-modal__list">
-              {previousMonthSections.map((section) => (
-                <button
-                  key={section.title}
-                  type="button"
-                  className="dashboard-month-modal__item"
-                  onClick={() => {
-                    setSelectedMonth(section.title);
-                    setIsPreviousMonthsOpen(false);
-                  }}
-                >
-                  {section.title.replace('Mês ', '')}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {isFutureMonthsOpen ? (
-        <div className="dashboard-month-modal__backdrop" onClick={() => setIsFutureMonthsOpen(false)}>
-          <div className="dashboard-month-modal" onClick={(event) => event.stopPropagation()}>
-            <div className="dashboard-month-modal__header">
-              <h3>Meses posteriores</h3>
-              <button type="button" className="btn btn--ghost" onClick={() => setIsFutureMonthsOpen(false)} aria-label="Fechar meses posteriores">
-                ×
-              </button>
-            </div>
-
-            <div className="dashboard-month-modal__list">
-              {futureMonthSections.map((section) => (
-                <button
-                  key={section.title}
-                  type="button"
-                  className="dashboard-month-modal__item"
-                  onClick={() => {
-                    setSelectedMonth(section.title);
-                    setIsFutureMonthsOpen(false);
-                  }}
-                >
-                  {section.title.replace('Mês ', '')}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      ) : null}
 
       {selectedSection ? (
         <div className="dashboard-section">

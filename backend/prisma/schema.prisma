@@ -79,6 +79,7 @@ model Payment {
   client        Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
   recurringContractId String?
   forecastStatus String?
+  manuallyValidated Boolean @default(false)
   promotionalValue Decimal? @db.Decimal(10, 2)
   fixedValue Decimal? @db.Decimal(10, 2)
   recurringContract RecurringContract? @relation(fields: [recurringContractId], references: [id], onDelete: SetNull)

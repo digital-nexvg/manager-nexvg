@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import type { Client, Payment } from '../../types';
 import { formatDate, parseDateOnly } from '../../utils/formatters';
+import { getClientStatusKey, getClientStatusLabel } from '../../utils/clientStatus';
 
 type PaymentListProps = {
   client: Client;
   onAddPayment: (clientId: string) => void;
   onTogglePayment: (clientId: string, paymentId: string, paid: boolean, paymentDate?: string) => void;
+  onSetManualValidation: (clientId: string, paymentId: string, validate: boolean) => void;
   onDeletePayment: (clientId: string, paymentId: string) => void;
   onUpdatePaymentReason: (clientId: string, paymentId: string, reason: string) => void;
 };
@@ -86,7 +88,7 @@ function getNextMonthLocal(month: string): string {
   return `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}`;
 }
 
-export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdatePaymentReason }: PaymentListProps) {
+export function PaymentList({ client, onTogglePayment, onSetManualValidation, onDeletePayment, onUpdatePaymentReason }: PaymentListProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [showAllMonths, setShowAllMonths] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
@@ -116,12 +118,14 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
   const otherMonthGroups = monthlyGroups.filter((group) => !defaultVisibleKeys.has(group.key));
   const visibleGroups = showAllMonths ? monthlyGroups : defaultVisibleGroups;
   return (
-    <section className="payment-list">
+    <section className={`payment-list${getClientStatusKey(client) === 'inactive' ? ' payment-list--inactive' : ''}`}>
       <div className="payment-list__header">
         <div className="payment-list__header-main">
           <div className="payment-list__company-line">
             <h3>{client.companyName}</h3>
             <p>{client.responsible}</p>
+            <span className={`client-type client-type--${client.billingType}`}>{client.billingType === 'hybrid' ? 'Híbrido' : 'Mensalista'}</span>
+            <span className={`status-badge status-badge--${getClientStatusKey(client)}`}>{getClientStatusLabel(client)}</span>
           </div>
 
           <div className="payment-list__summary-inline-group">
@@ -192,7 +196,7 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
                           : payment.paid
                             ? 'Pago'
                             : isValidated
-                              ? 'Previsão validada'
+                              ? payment.manuallyValidated ? 'Validada manualmente' : 'Previsão validada'
                               : status === 'pending'
                                 ? 'Em aberto'
                                 : 'Vencido';
@@ -266,6 +270,16 @@ export function PaymentList({ client, onTogglePayment, onDeletePayment, onUpdate
                               </label>
 
                               <span className="payment-row__status">{statusLabel}</span>
+
+                              {payment.description === 'Mensalidade' && !payment.paid && (paymentIsProjection || payment.manuallyValidated) ? (
+                                <button
+                                  type="button"
+                                  className="btn btn--secondary btn--small"
+                                  onClick={() => onSetManualValidation(client.id, payment.id, !payment.manuallyValidated)}
+                                >
+                                  {payment.manuallyValidated ? 'Desfazer validação manual' : 'Validar manualmente'}
+                                </button>
+                              ) : null}
 
                               {!paymentIsProjection && !payment.paid ? (
                                 <button

@@ -292,7 +292,7 @@ export function TarefasPage() {
   };
 
   return (
-    <section className="tasks-page">
+    <section className="tasks-page" id="tarefas">
       <div className="tasks-page__header">
         <div>
           <p className="section-tag">Tarefas</p>

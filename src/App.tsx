@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import './App.css';
+import './styles/manager.css';
 import { DashboardOverview } from './components/dashboard/DashboardOverview';
 import { ClientesPage } from './pages/ClientesPage';
 import { LeadsPage } from './pages/LeadsPage';
@@ -270,6 +271,14 @@ function App() {
         </>
       ) : (
         <>
+          <nav className="desktop-section-nav" aria-label="Navegação do painel">
+            <a href="#dashboard">Visão geral</a>
+            <a href="#clientes">Clientes</a>
+            <a href="#financeiro">Financeiro</a>
+            <a href="#tarefas">Tarefas</a>
+            <a href="#leads">Leads{leadNotificationCount > 0 ? ` (${leadNotificationCount})` : ''}</a>
+            <button type="button" onClick={handleLogout}>Sair</button>
+          </nav>
           <DashboardOverview />
           <ClientesPage />
           <PagamentosPage />

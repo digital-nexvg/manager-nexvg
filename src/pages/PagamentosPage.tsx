@@ -3,6 +3,7 @@ import { MonthlyPaymentForm } from '../components/pagamentos/MonthlyPaymentForm'
 import { PaymentList } from '../components/pagamentos/PaymentList';
 import { StructurePaymentForm } from '../components/pagamentos/StructurePaymentForm';
 import { ExpensePanel } from '../components/pagamentos/ExpensePanel';
+import { ClientFilters } from '../components/clientes/ClientFilters';
 import {
   addPaymentsToClient,
   deletePaymentFromClient,
@@ -13,6 +14,7 @@ import {
 import type { Client, Payment } from '../types';
 import { generateId } from '../utils/id';
 import { getClientStatusKey } from '../utils/clientStatus';
+import { defaultClientFilters, filterAndSortClients } from '../utils/clientFilters';
 
 function formatLocalDate(date: Date): string {
   const year = date.getFullYear();
@@ -74,6 +76,8 @@ const buildStructureSchedule = (startDate: string, quantity: number): string[] =
 
 export function PagamentosPage() {
   const [clients, setClients] = useState<Client[]>([]);
+  const [filters, setFilters] = useState(defaultClientFilters);
+  const [paymentFilter, setPaymentFilter] = useState<'all' | 'pending' | 'overdue' | 'unvalidated'>('all');
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [paymentMode, setPaymentMode] = useState<'structure' | 'monthly' | 'resource'>('structure');
   const [isBillingOpen, setIsBillingOpen] = useState(false);
@@ -108,6 +112,20 @@ export function PagamentosPage() {
     () => clients.find((client) => client.id === selectedClientId) ?? null,
     [clients, selectedClientId],
   );
+  const segments = useMemo(
+    () => [...new Set(clients.map((client) => client.segment).filter((segment): segment is string => Boolean(segment)))]
+      .sort((first, second) => first.localeCompare(second, 'pt-BR')),
+    [clients],
+  );
+  const filteredClients = useMemo(() => filterAndSortClients(clients, filters).filter((client) => {
+    if (paymentFilter === 'all') return true;
+    return client.payments.some((payment) => {
+      if (payment.paid) return false;
+      if (paymentFilter === 'unvalidated') return payment.forecastStatus === 'projection';
+      if (payment.forecastStatus === 'projection') return false;
+      return paymentFilter === 'pending' || Boolean(payment.dueDate && payment.dueDate < getTodayLocal());
+    });
+  }), [clients, filters, paymentFilter]);
 
   const handleAddPayment = (clientId: string) => {
     setSelectedClientId(clientId);
@@ -211,6 +229,16 @@ export function PagamentosPage() {
     }
   };
 
+  const handleSetManualValidation = async (clientId: string, paymentId: string, manuallyValidated: boolean) => {
+    try {
+      const nextClients = await updatePaymentInClient(clientId, paymentId, { manuallyValidated });
+      setClients(nextClients);
+    } catch (error) {
+      console.error('Erro ao alterar validação da mensalidade:', error);
+      alert(error instanceof Error ? error.message : 'Não foi possível alterar a validação da mensalidade.');
+    }
+  };
+
   const handleUpdatePaymentReason = async (clientId: string, paymentId: string, reason: string) => {
     try {
       const nextClients = await updatePaymentInClient(clientId, paymentId, { reason });
@@ -222,20 +250,19 @@ export function PagamentosPage() {
   };
 
   return (
-    <section className="payments-page">
+    <section className="payments-page" id="financeiro">
       <div className="payments-page__header">
         <div>
           <p className="section-tag">Financeiro</p>
-          <h1>Controle de pagamentos</h1>
+          <h1>Financeiro</h1>
         </div>
       </div>
 
       <div className="payments-page__content">
         <div className="payments-page__hero">
           <div className="payments-page__hero-copy">
-            <p className="section-tag">Financeiro</p>
-            <h2>Resumo das empresas e cobranças</h2>
-            <p>Acompanhe o financeiro das empresas com um clique, sem poluir a tela inicial.</p>
+            <h2>Cobranças e pagamentos</h2>
+            <p>Acompanhe clientes, mensalidades e despesas.</p>
           </div>
 
           <div className="payments-page__actions">
@@ -253,16 +280,41 @@ export function PagamentosPage() {
 
         {isClientsVisible ? (
           <div className="payments-page__list-card">
-            {clients.map((client) => (
+            <div className="clients-page__list-head">
+              <div>
+                <h2>Carteira financeira</h2>
+                <p className="manager-results" aria-live="polite">{filteredClients.length} de {clients.length} clientes</p>
+              </div>
+              <button type="button" className="btn btn--ghost btn--small" onClick={() => {
+                setFilters(defaultClientFilters);
+                setPaymentFilter('all');
+              }}>Limpar filtros</button>
+            </div>
+            <ClientFilters value={filters} segments={segments} onChange={setFilters} />
+            <div className="manager-quick-filter">
+              <span>Cobranças</span>
+              {([
+                ['all', 'Todas'],
+                ['pending', 'Em aberto'],
+                ['overdue', 'Vencidas'],
+                ['unvalidated', 'Não validadas'],
+              ] as const).map(([value, label]) => (
+                <button key={value} type="button" className={`manager-filter-chip${paymentFilter === value ? ' is-active' : ''}`}
+                  aria-pressed={paymentFilter === value} onClick={() => setPaymentFilter(value)}>{label}</button>
+              ))}
+            </div>
+            {filteredClients.map((client) => (
               <PaymentList
                 key={client.id}
                 client={client}
                 onAddPayment={handleAddPayment}
+                onSetManualValidation={handleSetManualValidation}
                 onTogglePayment={handleTogglePayment}
                 onDeletePayment={handleDeletePayment}
                 onUpdatePaymentReason={handleUpdatePaymentReason}
               />
             ))}
+            {!filteredClients.length ? <p className="empty-state">Nenhum cliente encontrado para os filtros selecionados.</p> : null}
           </div>
         ) : null}
 
@@ -281,7 +333,12 @@ export function PagamentosPage() {
                   <button
                     type="button"
                     className={`btn ${paymentMode === 'monthly' ? 'btn--primary' : 'btn--secondary'}`}
-                    onClick={() => setPaymentMode('monthly')}
+                    onClick={() => {
+                      setPaymentMode('monthly');
+                      if (selectedClient && (selectedClient.status !== 'active' || selectedClient.billingType !== 'monthly' || getClientStatusKey(selectedClient) === 'inactive')) {
+                        setSelectedClientId(null);
+                      }
+                    }}
                   >
                     Mensalidade
                   </button>
@@ -381,7 +438,7 @@ export function PagamentosPage() {
               ) : (
                 <MonthlyPaymentForm
                   clients={clients.filter(
-                    (client) => client.status === 'active' && getClientStatusKey(client) !== 'inactive',
+                    (client) => client.status === 'active' && client.billingType === 'monthly' && getClientStatusKey(client) !== 'inactive',
                   )}
                   selectedClientId={selectedClientId}
                   dueDate={dueDate}

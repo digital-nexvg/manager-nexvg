@@ -3,6 +3,7 @@ import { prisma } from '../config/prisma';
 import {
   reconcileRecurringContracts,
   saveRecurringContract,
+  setManualPaymentValidation,
   updateRecurringPayment,
 } from '../services/recurringBillingService';
 
@@ -79,6 +80,7 @@ export const clientController = {
       const normalized = clients.map((client) => ({
         id: client.id,
         companyName: client.companyName,
+        createdAt: client.createdAt.toISOString(),
         responsible: client.responsible,
         whatsapp: client.whatsapp,
         email: client.email,
@@ -102,6 +104,7 @@ export const clientController = {
           status: payment.status || (payment.paid ? 'paid' : 'pending'),
           recurringContractId: payment.recurringContractId,
           forecastStatus: payment.forecastStatus,
+          manuallyValidated: payment.manuallyValidated,
           promotionalValue: payment.promotionalValue === null ? undefined : Number(payment.promotionalValue),
           fixedValue: payment.fixedValue === null ? undefined : Number(payment.fixedValue),
         })),
@@ -276,7 +279,12 @@ export const clientController = {
     try {
       const clientId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const paymentId = Array.isArray(req.params.paymentId) ? req.params.paymentId[0] : req.params.paymentId;
-      const { paid, paymentDate, reason } = req.body;
+      const { paid, paymentDate, reason, manuallyValidated } = req.body;
+
+      if (typeof manuallyValidated === 'boolean') {
+        const id = await setManualPaymentValidation(clientId ?? '', paymentId ?? '', manuallyValidated);
+        return res.json({ id });
+      }
 
       if (typeof paid === 'boolean') {
         const payment = await updateRecurringPayment(clientId ?? '', paymentId ?? '', paid, paymentDate);

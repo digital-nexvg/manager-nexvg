@@ -33,6 +33,8 @@ A migração `20261211180000_add_client_billing_type` classifica os clientes exi
 
 Ao inativar um cliente ou mudar seu tipo para híbrido, as projeções não validadas são excluídas, mas mensalidades pagas, iniciais e validadas são preservadas. Uma mensalidade preservada pode ser paga sem reativar o cliente. A receita mensal prevista soma todas as mensalidades existentes; a RMPV soma as mensalidades disponíveis para pagamento ou já pagas, usando o valor fixo.
 
+A migração `20261211190000_add_manual_payment_validation` permite validar manualmente uma mensalidade não validada na tela Financeiro. A validação manual permanece mesmo sem o pagamento anterior e pode ser desfeita enquanto a mensalidade estiver em aberto; ao desfazê-la, a validação automática volta a prevalecer. Mensalidades validadas manualmente também integram a RMPV e são preservadas na inativação.
+
 Antes de aplicar a migração em produção, faça backup do banco e revise a lista de contratos legados que será inferida. O deploy do backend executa `prisma migrate deploy` no `prestart`.
 
 Para validar as regras recorrentes localmente:
