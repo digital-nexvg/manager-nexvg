@@ -394,6 +394,96 @@ test('deleted legacy monthly charge without a month is not regenerated and can b
   }
 });
 
+test('legacy charges with an empty month are matched by due date when deleting and restoring', async () => {
+  const month = getCurrentCompetence();
+  const client = { status: 'active', billingType: 'monthly', journeySteps: [] };
+  const contract = {
+    id: 'contract', clientId: 'client', startedAtMonth: month, status: 'active', requiresReview: false,
+    client, rates: [{ effectiveFrom: month, fixedValue: 100, promotionalValue: 80, dueDay: 10, reason: null }],
+  };
+  const legacy = {
+    id: 'legacy', clientId: 'client', recurringContractId: null as string | null, month: '' as string | null,
+    description: 'Mensalidade', dueDate: new Date(`${month}-10T00:00:00Z`),
+    deletedAt: null as Date | null, paid: false, forecastStatus: 'initial',
+  };
+  const future = listCompetences(getNextCompetence(month), getForecastEndMonth(month)).map((item) => ({
+    id: item, month: item, dueDate: new Date(`${item}-10T00:00:00Z`), paid: false,
+    deletedAt: null, forecastStatus: 'projection', manuallyValidated: false,
+  }));
+  type Clause = {
+    month: string | null | { gte: string; lte: string };
+    dueDate?: { gte: Date; lt: Date };
+  };
+  type Where = {
+    id?: string | { not: string };
+    recurringContractId?: null;
+    deletedAt?: null | { not: null };
+    OR?: Clause[];
+  };
+  const transaction = {
+    client: { findUnique: async () => client },
+    recurringContract: {
+      findUnique: async () => contract,
+      findMany: async () => [{ ...contract, payments: [...future, ...(legacy.recurringContractId ? [legacy] : [])] }],
+      update: async (args: { data: Partial<typeof contract> }) => Object.assign(contract, args.data),
+    },
+    payment: {
+      findUnique: async (args: { where: { recurringContractId_month: { month: string } } }) => {
+        const target = args.where.recurringContractId_month.month;
+        if (legacy.recurringContractId && legacy.month === target) return legacy;
+        return future.find((payment) => payment.month === target) ?? null;
+      },
+      findFirst: async (args: { where: Where }) => {
+        const where = args.where;
+        if (typeof where.id === 'string') {
+          return where.id === legacy.id && legacy.deletedAt === null ? legacy : null;
+        }
+        if (where.id && where.id.not === legacy.id) return null;
+        if (where.recurringContractId === null && legacy.recurringContractId !== null) return null;
+        if (where.deletedAt === null && legacy.deletedAt !== null) return null;
+        if (where.deletedAt && legacy.deletedAt === null) return null;
+        const matches = where.OR?.some((clause) => {
+          const matchesMonth = clause.month !== null && typeof clause.month === 'object'
+            ? legacy.month !== null && legacy.month >= clause.month.gte && legacy.month <= clause.month.lte
+            : legacy.month === clause.month;
+          return matchesMonth && (!clause.dueDate ||
+            (legacy.dueDate >= clause.dueDate.gte && legacy.dueDate < clause.dueDate.lt));
+        });
+        return matches ? legacy : null;
+      },
+      findMany: async () => [],
+      updateMany: async (args: { data: Partial<typeof legacy> }) => {
+        Object.assign(legacy, args.data);
+        return { count: 1 };
+      },
+      update: async (args: { where: { id: string }; data: { forecastStatus: string } }) => {
+        const payment = future.find((item) => item.id === args.where.id);
+        assert.ok(payment);
+        return Object.assign(payment, args.data);
+      },
+      create: async () => { throw new Error('Uma mensalidade excluída foi recriada.'); },
+    },
+  };
+  const originalTransaction = Reflect.get(prisma, '$transaction');
+  Reflect.set(prisma, '$transaction', async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction));
+  try {
+    const input = { effectiveFrom: month, fixedValue: 120, promotionalValue: 120, dueDay: 12, continuation: true };
+    await assert.rejects(saveRecurringContract('client', input), /Já existe uma mensalidade/);
+    await deleteClientPayment('client', legacy.id);
+    await reconcileRecurringContracts();
+    await reconcileRecurringContracts();
+    assert.ok(legacy.deletedAt);
+    await saveRecurringContract('client', input);
+    assert.equal(legacy.deletedAt, null);
+    assert.equal(legacy.month, month);
+    assert.equal(legacy.recurringContractId, contract.id);
+    assert.equal(legacy.forecastStatus, 'validated');
+    await reconcileRecurringContracts();
+  } finally {
+    Reflect.set(prisma, '$transaction', originalTransaction);
+  }
+});
+
 test('client listing excludes deleted monthly charges', async () => {
   const transaction = {
     recurringContract: { findMany: async () => [] },

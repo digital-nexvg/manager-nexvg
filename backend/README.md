@@ -39,6 +39,8 @@ Em Financeiro > Iniciar cobrança > Mensalidade, a opção de continuidade usa o
 
 A migração `20261222123000_add_payment_deletion_marker` impede que uma mensalidade excluída seja recriada automaticamente. A exclusão requer confirmação e não permite apagar pagamentos recebidos. Para recriar um mês excluído, selecione-o em Financeiro > Iniciar cobrança > Mensalidade (use continuidade para meses passados); somente esse mês será recriado, sem alterar mensalidades posteriores.
 
+Para mensalidades legadas sem mês informado ou com o mês vazio, a competência usada na reconciliação e na restauração é a do vencimento.
+
 Ao registrar um pagamento, a reconciliação processa apenas o cliente afetado; a reconciliação completa continua na listagem e na rotina periódica. O dashboard e o financeiro podem exibir dados salvos no navegador enquanto atualizam. No financeiro, alterações ficam desativadas até os clientes serem atualizados; se a atualização falhar, é possível tentar novamente.
 
 Antes de aplicar a migração em produção, faça backup do banco e revise a lista de contratos legados que será inferida. O deploy do backend executa `prisma migrate deploy` no `prestart`.

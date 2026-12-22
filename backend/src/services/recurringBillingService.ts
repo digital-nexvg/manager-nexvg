@@ -81,6 +81,20 @@ function getPaymentCompetence(payment: { month: string | null; dueDate: Date | n
   return payment.month || (payment.dueDate ? payment.dueDate.toISOString().slice(0, 7) : null);
 }
 
+function getPaymentCompetenceFilter(startMonth: string, endMonth = startMonth): Prisma.PaymentWhereInput {
+  const dueDate = {
+    gte: buildDueDate(startMonth, 1),
+    lt: buildDueDate(getNextCompetence(endMonth), 1),
+  };
+  return {
+    OR: [
+      { month: { gte: startMonth, lte: endMonth } },
+      { month: null, dueDate },
+      { month: '', dueDate },
+    ],
+  };
+}
+
 function isClientCancelled(client: { journeySteps: Array<{ stepId: string; done: boolean }> }): boolean {
   return client.journeySteps.some((step) => step.stepId === 'cancelled' && step.done);
 }
@@ -148,10 +162,7 @@ async function ensureMonthlyPayment(
       clientId: input.clientId,
       description: 'Mensalidade',
       recurringContractId: null,
-      OR: [
-        { month: input.month },
-        { month: null, dueDate: { gte: buildDueDate(input.month, 1), lt: buildDueDate(getNextCompetence(input.month), 1) } },
-      ],
+      ...getPaymentCompetenceFilter(input.month),
     },
     orderBy: [{ paid: 'desc' }, { createdAt: 'desc' }],
   });
@@ -463,16 +474,7 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
         description: 'Mensalidade',
         recurringContractId: null,
         deletedAt: { not: null },
-        OR: [
-          { month: input.effectiveFrom },
-          {
-            month: null,
-            dueDate: {
-              gte: buildDueDate(input.effectiveFrom, 1),
-              lt: buildDueDate(getNextCompetence(input.effectiveFrom), 1),
-            },
-          },
-        ],
+        ...getPaymentCompetenceFilter(input.effectiveFrom),
       },
     });
 
@@ -483,16 +485,7 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
           description: 'Mensalidade',
           deletedAt: null,
           id: { not: deletedPayment.id },
-          OR: [
-            { month: input.effectiveFrom },
-            {
-              month: null,
-              dueDate: {
-                gte: buildDueDate(input.effectiveFrom, 1),
-                lt: buildDueDate(getNextCompetence(input.effectiveFrom), 1),
-              },
-            },
-          ],
+          ...getPaymentCompetenceFilter(input.effectiveFrom),
         },
       });
       if (activePayment) {
@@ -565,16 +558,7 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
           clientId,
           description: 'Mensalidade',
           deletedAt: null,
-          OR: [
-            { month: { gte: input.effectiveFrom, lte: forecastEndMonth } },
-            {
-              month: null,
-              dueDate: {
-                gte: buildDueDate(input.effectiveFrom, 1),
-                lt: buildDueDate(getNextCompetence(forecastEndMonth), 1),
-              },
-            },
-          ],
+          ...getPaymentCompetenceFilter(input.effectiveFrom, forecastEndMonth),
         },
       });
       if (overlappingPayment) {
