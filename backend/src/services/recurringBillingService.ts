@@ -20,6 +20,7 @@ export type RecurringContractInput = {
   fixedValue: number;
   dueDay: number;
   reason?: string;
+  continuation?: boolean;
 };
 
 function getMonthKey(date = new Date()): string {
@@ -96,6 +97,7 @@ async function ensureMonthlyPayment(
     dueDay: number;
     reason: string;
     forecastStatus: 'initial' | 'projection' | 'validated';
+    manuallyValidated?: boolean;
   },
 ) {
   const data = {
@@ -108,6 +110,7 @@ async function ensureMonthlyPayment(
     month: input.month,
     createdMonth: input.createdMonth,
     forecastStatus: input.forecastStatus,
+    manuallyValidated: input.manuallyValidated ?? false,
     recurringContractId: input.contractId,
     clientId: input.clientId,
     paid: false,
@@ -369,11 +372,14 @@ export async function setManualPaymentValidation(clientId: string, paymentId: st
 }
 
 export async function saveRecurringContract(clientId: string, input: RecurringContractInput) {
+  if (input.continuation !== undefined && typeof input.continuation !== 'boolean') {
+    throw new Error('Opção de continuidade inválida.');
+  }
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.effectiveFrom)) {
     throw new Error('A competência deve estar no formato AAAA-MM.');
   }
 
-  if (input.effectiveFrom < getMonthKey()) {
+  if (!input.continuation && input.effectiveFrom < getMonthKey()) {
     throw new Error('A competência inicial não pode estar no passado.');
   }
 
@@ -415,7 +421,29 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
       where: { clientId },
       include: { rates: true },
     });
-    if (existing?.requiresReview) {
+    if (input.continuation) {
+      const overlappingPayment = await transaction.payment.findFirst({
+        where: {
+          clientId,
+          description: 'Mensalidade',
+          OR: [
+            { month: { gte: input.effectiveFrom, lte: forecastEndMonth } },
+            {
+              month: null,
+              dueDate: {
+                gte: buildDueDate(input.effectiveFrom, 1),
+                lt: buildDueDate(getNextCompetence(forecastEndMonth), 1),
+              },
+            },
+          ],
+        },
+      });
+      if (overlappingPayment) {
+        throw new Error('Já existe uma mensalidade no período selecionado. Escolha um mês sem cobranças existentes.');
+      }
+    }
+
+    if (existing?.requiresReview && !input.continuation) {
       await transaction.recurringContractRate.deleteMany({
         where: { recurringContractId: existing.id },
       });
@@ -425,7 +453,10 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
       ? await transaction.recurringContract.update({
           where: { id: existing.id },
           data: {
-            startedAtMonth: existing.requiresReview ? input.effectiveFrom : existing.startedAtMonth,
+            startedAtMonth: (existing.requiresReview && !input.continuation) ||
+              (input.continuation && input.effectiveFrom < existing.startedAtMonth)
+              ? input.effectiveFrom
+              : existing.startedAtMonth,
             status: 'active',
             requiresReview: false,
             suspendedReason: null,
@@ -462,7 +493,7 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
         reason: input.reason?.trim() || null,
       },
     });
-    const rates = existing?.requiresReview
+    const rates = existing?.requiresReview && !input.continuation
       ? []
       : existing?.rates.filter((item) => item.effectiveFrom !== input.effectiveFrom) ?? [];
     rates.push(rate);
@@ -498,7 +529,10 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
         promotionalValue: Number(monthlyRate.promotionalValue),
         dueDay: monthlyRate.dueDay,
         reason: monthlyRate.reason ?? '',
-        forecastStatus: getForecastStatus(month, contract.startedAtMonth, Boolean(previousPayment?.paid)),
+        forecastStatus: input.continuation && month === input.effectiveFrom
+          ? 'validated'
+          : getForecastStatus(month, contract.startedAtMonth, Boolean(previousPayment?.paid)),
+        manuallyValidated: Boolean(input.continuation && month === input.effectiveFrom),
       });
     }
 

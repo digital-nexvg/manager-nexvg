@@ -3,7 +3,7 @@ import test from 'node:test';
 import { request, response } from 'express';
 import { clientController } from '../controllers/clientController';
 import { prisma } from '../config/prisma';
-import { getCurrentCompetence, reconcileRecurringContracts, setManualPaymentValidation, updateRecurringPayment } from './recurringBillingService';
+import { getCurrentCompetence, reconcileRecurringContracts, saveRecurringContract, setManualPaymentValidation, updateRecurringPayment } from './recurringBillingService';
 import {
   getClientSuspensionReason,
   getForecastEndMonth,
@@ -139,6 +139,90 @@ test('paying the first month generates the rolling forecast and validates only t
     assert.equal(client.status, 'inactive');
     assert.equal(contract.status, 'inactive');
     assert.equal(payments.length, 2);
+  } finally {
+    Reflect.set(prisma, '$transaction', originalTransaction);
+  }
+});
+
+test('continuation creates a payable first month without changing history and validates the next on payment', async () => {
+  const currentMonth = getCurrentCompetence();
+  const start = getPreviousCompetence(currentMonth);
+  const oldMonth = getPreviousCompetence(start);
+  const client = { status: 'active', billingType: 'monthly', journeySteps: [] };
+  const rate = { effectiveFrom: oldMonth, fixedValue: 100, promotionalValue: 80, dueDay: 10, reason: null };
+  const contract = { id: 'contract', clientId: 'client', startedAtMonth: oldMonth, status: 'active', requiresReview: false, rates: [rate], client };
+  type MockPayment = {
+    id: string; clientId: string; recurringContractId: string | null; month: string;
+    description: string; dueDate: Date; paid: boolean; forecastStatus: string;
+    promotionalValue: number; fixedValue: number; value: number; manuallyValidated: boolean;
+  };
+  const history: MockPayment = {
+    id: 'history', clientId: 'client', recurringContractId: null, month: oldMonth,
+    description: 'Mensalidade', dueDate: new Date(`${oldMonth}-10T00:00:00Z`),
+    paid: true, forecastStatus: 'initial', promotionalValue: 70, fixedValue: 90, value: 70, manuallyValidated: false,
+  };
+  const payments: MockPayment[] = [history];
+  const transaction = {
+    client: { findUnique: async () => client },
+    recurringContract: {
+      findUnique: async () => contract,
+      update: async (args: { data: Partial<typeof contract> }) => Object.assign(contract, args.data),
+      findMany: async () => [{ ...contract, payments: payments.filter((payment) => payment.recurringContractId === contract.id) }],
+    },
+    recurringContractRate: {
+      upsert: async (args: { create: typeof rate }) => {
+        const newRate = args.create;
+        contract.rates.push(newRate);
+        return newRate;
+      },
+    },
+    payment: {
+      findFirst: async (args: { where: { id?: string; month?: string; paid?: boolean; OR?: unknown } }) => {
+        if (args.where.OR) return payments.find((payment) => payment.month >= start) ?? null;
+        const payment = payments.find((item) => args.where.id
+          ? item.id === args.where.id
+          : item.month === args.where.month && (args.where.paid === undefined || item.paid === args.where.paid));
+        return payment ? { ...payment, client, recurringContract: payment.recurringContractId ? contract : null } : null;
+      },
+      findUnique: async (args: { where: { recurringContractId_month: { month: string } } }) =>
+        payments.find((payment) => payment.recurringContractId === contract.id && payment.month === args.where.recurringContractId_month.month) ?? null,
+      findMany: async () => [],
+      create: async (args: { data: Omit<MockPayment, 'id'> }) => {
+        const payment = { ...args.data, id: args.data.month };
+        payments.push(payment);
+        return payment;
+      },
+      update: async (args: { where: { id: string }; data: Partial<MockPayment> }) => {
+        const payment = payments.find((item) => item.id === args.where.id);
+        assert.ok(payment);
+        return Object.assign(payment, args.data);
+      },
+    },
+  };
+  const originalTransaction = Reflect.get(prisma, '$transaction');
+  Reflect.set(prisma, '$transaction', async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction));
+  try {
+    const input = { effectiveFrom: start, fixedValue: 100, promotionalValue: 80, dueDay: 10, continuation: true };
+    await assert.rejects(saveRecurringContract('client', { ...input, continuation: false }), /passado/);
+    await saveRecurringContract('client', input);
+    assert.equal(history.paid, true);
+    assert.equal(history.value, 70);
+    const first = payments.find((payment) => payment.month === start);
+    const second = payments.find((payment) => payment.month === currentMonth);
+    assert.ok(first);
+    assert.ok(second);
+    assert.equal(first.forecastStatus, 'validated');
+    assert.equal(first.manuallyValidated, true);
+    assert.equal(second.forecastStatus, 'projection');
+    assert.equal(payments[payments.length - 1].month, getForecastEndMonth(currentMonth));
+    await reconcileRecurringContracts();
+    assert.equal(first.forecastStatus, 'validated');
+    await updateRecurringPayment('client', first.id, true, `${start}-10`);
+    assert.equal(second.forecastStatus, 'validated');
+    assert.equal(payments.find((payment) => payment.month === getNextCompetence(currentMonth))?.forecastStatus, 'projection');
+    const count = payments.length;
+    await assert.rejects(saveRecurringContract('client', input), /Já existe uma mensalidade/);
+    assert.equal(payments.length, count);
   } finally {
     Reflect.set(prisma, '$transaction', originalTransaction);
   }

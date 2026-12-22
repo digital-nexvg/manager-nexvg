@@ -24,7 +24,8 @@ function groupPaymentsByMonth(payments: Payment[]): PaymentMonthGroup[] {
   const groups = new Map<string, Payment[]>();
 
   payments.forEach((payment) => {
-    const month = payment.month || payment.dueDate.slice(0, 7) || 'sem-mes';
+    const candidate = payment.month || payment.dueDate.slice(0, 7);
+    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(candidate) ? candidate : 'sem-mes';
     groups.set(month, [...(groups.get(month) ?? []), payment]);
   });
 
@@ -42,7 +43,7 @@ function groupPaymentsByMonth(payments: Payment[]): PaymentMonthGroup[] {
         (payment) => payment.forecastStatus === 'projection' && !payment.paid,
       ).length,
     }))
-    .sort((first, second) => second.key.localeCompare(first.key));
+    .sort((first, second) => first.key.localeCompare(second.key));
 }
 
 function formatMonth(month: string): string {
@@ -78,25 +79,14 @@ function getTodayLocal(): string {
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 }
 
-function getCurrentMonthLocal(): string {
-  return getTodayLocal().slice(0, 7);
-}
-
-function getNextMonthLocal(month: string): string {
-  const [year, monthNumber] = month.split('-').map(Number);
-  const nextMonth = new Date(year, monthNumber, 1);
-  return `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}`;
-}
-
 export function PaymentList({ client, onTogglePayment, onSetManualValidation, onDeletePayment, onUpdatePaymentReason }: PaymentListProps) {
   const [isExpanded, setIsExpanded] = useState(false);
-  const [showAllMonths, setShowAllMonths] = useState(false);
+  const [selectedYear, setSelectedYear] = useState(() => String(new Date().getFullYear()));
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null);
   const [reasonDraft, setReasonDraft] = useState('');
   const [paymentToConfirm, setPaymentToConfirm] = useState<Payment | null>(null);
   const [paymentDate, setPaymentDate] = useState(getTodayLocal);
-  const currentMonthKey = getCurrentMonthLocal();
   const isProjection = (payment: Payment) =>
     payment.forecastStatus === 'projection' && !payment.paid;
   const pendingPayments = client.payments.filter((payment) => !payment.paid && !isProjection(payment));
@@ -105,18 +95,15 @@ export function PaymentList({ client, onTogglePayment, onSetManualValidation, on
     .slice()
     .sort((first, second) => new Date(first.dueDate).getTime() - new Date(second.dueDate).getTime())[0];
   const monthlyGroups = groupPaymentsByMonth(client.payments);
-  const currentMonthGroup = monthlyGroups.find((group) => group.key === currentMonthKey);
-  const nextValidatedGroup = monthlyGroups.find(
-    (group) =>
-      group.key === getNextMonthLocal(currentMonthKey) &&
-      group.payments.some((payment) => payment.forecastStatus === 'validated'),
+  const currentYear = new Date().getFullYear();
+  const years = [...new Set([
+    String(currentYear),
+    String(currentYear + 1),
+    ...monthlyGroups.map((group) => group.key === 'sem-mes' ? 'sem-ano' : group.key.slice(0, 4)),
+  ])].sort((first, second) => first.localeCompare(second));
+  const visibleGroups = monthlyGroups.filter((group) =>
+    selectedYear === 'sem-ano' ? group.key === 'sem-mes' : group.key.startsWith(`${selectedYear}-`),
   );
-  const defaultVisibleGroups = [currentMonthGroup, nextValidatedGroup].filter(
-    (group): group is PaymentMonthGroup => Boolean(group),
-  );
-  const defaultVisibleKeys = new Set(defaultVisibleGroups.map((group) => group.key));
-  const otherMonthGroups = monthlyGroups.filter((group) => !defaultVisibleKeys.has(group.key));
-  const visibleGroups = showAllMonths ? monthlyGroups : defaultVisibleGroups;
   return (
     <section className={`payment-list${getClientStatusKey(client) === 'inactive' ? ' payment-list--inactive' : ''}`}>
       <div className="payment-list__header">
@@ -146,23 +133,50 @@ export function PaymentList({ client, onTogglePayment, onSetManualValidation, on
           {client.payments.length === 0 ? (
             <p className="empty-state">Este cliente ainda não possui pagamentos.</p>
           ) : (
-            <div className="payment-list__months">
-              {!currentMonthGroup && !showAllMonths ? (
-                <p className="empty-state">Nenhuma cobrança em {formatMonth(currentMonthKey)}.</p>
+            <div className="payment-list__years">
+              <div className="payment-list__year-tabs" aria-label="Ano das cobranças">
+                {years.map((year) => (
+                  <button
+                    key={year}
+                    type="button"
+                    className={`btn btn--small ${year === selectedYear ? 'btn--primary' : 'btn--secondary'}`}
+                    aria-pressed={year === selectedYear}
+                    onClick={() => {
+                      setSelectedYear(year);
+                      setSelectedMonth(null);
+                      setEditingPaymentId(null);
+                    }}
+                  >
+                    {year === 'sem-ano' ? 'Sem data' : year}
+                  </button>
+                ))}
+              </div>
+              {!visibleGroups.length ? (
+                <p className="empty-state">Nenhuma cobrança em {selectedYear}.</p>
               ) : null}
+              {visibleGroups.length ? (
+              <>
+              <p className="payment-list__scroll-hint">Deslize para o lado para ver os detalhes.</p>
+              <div className="payment-list__months-scroll" role="region" aria-label="Cobranças por mês" tabIndex={0}>
+              <div className="payment-list__months">
               {visibleGroups.map((group) => {
-                const isDetailsVisible = group.payments.length === 1 || selectedMonth === group.key;
+                const isDetailsVisible = selectedMonth === group.key;
+                const paidCount = group.payments.filter((payment) => payment.paid).length;
+                const openCount = group.payments.length - paidCount - group.projectionCount;
 
                 return (
                   <section key={group.key} className="payment-month">
                   <div className="payment-month__summary">
                     <div>
                       <strong>{formatMonth(group.key)}</strong>
-                      <span>
-                        {group.payments.length} {group.payments.length === 1 ? 'cobrança' : 'cobranças'}
-                        {group.projectionCount ? ` • ${group.projectionCount} projeções` : ''}
-                      </span>
                     </div>
+                    <span className="payment-month__counts">
+                      {paidCount ? `${paidCount} paga${paidCount === 1 ? '' : 's'}` : ''}
+                      {paidCount && (openCount || group.projectionCount) ? ' · ' : ''}
+                      {openCount ? `${openCount} em aberto` : ''}
+                      {openCount && group.projectionCount ? ' · ' : ''}
+                      {group.projectionCount ? `${group.projectionCount} não validada${group.projectionCount === 1 ? '' : 's'}` : ''}
+                    </span>
                     <div className="payment-month__totals">
                       {group.total > 0 ? (
                         <strong className="payment-month__total">Cobranças: {formatCurrency(group.total)}</strong>
@@ -173,16 +187,15 @@ export function PaymentList({ client, onTogglePayment, onSetManualValidation, on
                         </strong>
                       ) : null}
                     </div>
-                    {group.payments.length > 1 ? (
                       <button
                         type="button"
                         className="btn btn--secondary btn--small"
                         aria-expanded={isDetailsVisible}
+                        aria-label={`${isDetailsVisible ? 'Ocultar detalhes' : 'Ver detalhes'} de ${formatMonth(group.key)}`}
                         onClick={() => setSelectedMonth((current) => (current === group.key ? null : group.key))}
                       >
                         {isDetailsVisible ? 'Ocultar detalhes' : 'Ver detalhes'}
                       </button>
-                    ) : null}
                   </div>
 
                   {isDetailsVisible ? (
@@ -300,15 +313,9 @@ export function PaymentList({ client, onTogglePayment, onSetManualValidation, on
                 );
               })}
 
-              {otherMonthGroups.length ? (
-                <button
-                  type="button"
-                  className="btn btn--secondary payment-list__more"
-                  aria-expanded={showAllMonths}
-                  onClick={() => setShowAllMonths((current) => !current)}
-                >
-                  {showAllMonths ? 'Ver menos' : `Ver mais (${otherMonthGroups.length} ${otherMonthGroups.length === 1 ? 'mês' : 'meses'})`}
-                </button>
+              </div>
+              </div>
+              </>
               ) : null}
             </div>
           )}

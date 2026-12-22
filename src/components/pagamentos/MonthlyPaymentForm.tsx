@@ -8,12 +8,14 @@ type MonthlyPaymentFormProps = {
   promotionalValue: number;
   fixedValue: number;
   reason: string;
+  continuation: boolean;
   onSelectedClientIdChange: (clientId: string) => void;
   onDueDateChange: (value: string) => void;
   onContractMonthChange: (value: string) => void;
   onPromotionalValueChange: (value: string) => void;
   onFixedValueChange: (value: string) => void;
   onReasonChange: (value: string) => void;
+  onContinuationChange: (value: boolean) => void;
   onSubmit: () => void;
 };
 
@@ -25,12 +27,14 @@ export function MonthlyPaymentForm({
   promotionalValue,
   fixedValue,
   reason,
+  continuation,
   onSelectedClientIdChange,
   onDueDateChange,
   onContractMonthChange,
   onPromotionalValueChange,
   onFixedValueChange,
   onReasonChange,
+  onContinuationChange,
   onSubmit,
 }: MonthlyPaymentFormProps) {
   const selectedClient = clients.find((client) => client.id === selectedClientId);
@@ -45,6 +49,19 @@ export function MonthlyPaymentForm({
         onSubmit();
       }}
     >
+      {selectedClient ? (
+        <label className="payment-form__checkbox">
+          <input
+            type="checkbox"
+            checked={continuation}
+            onChange={(event) => onContinuationChange(event.target.checked)}
+          />
+          <span>Dar continuidade às mensalidades existentes</span>
+        </label>
+      ) : null}
+      {continuation && selectedClient ? (
+        <p>O mês escolhido ficará validado para pagamento. Os próximos serão liberados conforme o pagamento do mês anterior. O período não pode conter mensalidades já cadastradas.</p>
+      ) : null}
       <div className="monthly-payment-form__table" role="table" aria-label="Cadastro de mensalidade">
         <div className="monthly-payment-form__table-head" role="row">
           <span role="columnheader">Empresa</span>
@@ -68,12 +85,12 @@ export function MonthlyPaymentForm({
 
           <label className="monthly-payment-form__table-cell" role="row">
             <span className="monthly-payment-form__mobile-label">Mês do contrato</span>
-            <input type="month" value={contractMonth} onChange={(event) => onContractMonthChange(event.target.value)} />
+            <input required type="month" value={contractMonth} onChange={(event) => onContractMonthChange(event.target.value)} />
           </label>
 
           <label className="monthly-payment-form__table-cell" role="row">
             <span className="monthly-payment-form__mobile-label">Data de vencimento</span>
-            <input type="date" value={dueDate} onChange={(event) => onDueDateChange(event.target.value)} />
+            <input required type="date" value={dueDate} onChange={(event) => onDueDateChange(event.target.value)} />
           </label>
 
           <label className="monthly-payment-form__table-cell" role="row">
@@ -118,7 +135,9 @@ export function MonthlyPaymentForm({
 
       <div className="monthly-payment-form__actions">
         <button type="submit" className="btn btn--primary">
-          {contractNeedsReview
+          {continuation
+            ? 'Criar continuidade das mensalidades'
+            : contractNeedsReview
             ? 'Confirmar contrato e gerar previsões'
             : hasContract
               ? 'Salvar alterações da mensalidade'

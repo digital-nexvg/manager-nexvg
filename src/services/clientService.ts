@@ -231,6 +231,7 @@ export async function saveRecurringContract(
     fixedValue: number;
     dueDay: number;
     reason?: string;
+    continuation?: boolean;
   },
 ): Promise<Client[]> {
   await api.post(`/api/clients/${clientId}/recurring-contract`, contract);

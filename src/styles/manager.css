@@ -3,6 +3,85 @@
   gap: 12px;
 }
 
+.payment-list__years {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.payment-list__year-tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.payment-list__months-scroll {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.payment-list__months {
+  min-width: 810px;
+  gap: 6px;
+}
+
+.payment-list__months .payment-month {
+  padding: 8px 10px;
+}
+
+.payment-list__months .payment-month__summary {
+  display: grid;
+  grid-template-columns: minmax(145px, 1fr) minmax(200px, 1fr) minmax(250px, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.payment-list__months .payment-month__summary > div {
+  min-width: 0;
+}
+
+.payment-list__months .payment-month__counts {
+  color: var(--text-muted);
+  font-size: .76rem;
+  white-space: nowrap;
+}
+
+.payment-list__months .payment-month__totals {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.payment-list__months .payment-month__total {
+  font-size: .8rem;
+  white-space: nowrap;
+}
+
+.payment-list__months .payment-month__summary .btn {
+  width: auto;
+  white-space: nowrap;
+}
+
+.payment-list__months .payment-list__rows {
+  margin-top: 8px;
+}
+
+.payment-list__scroll-hint {
+  display: none;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: .75rem;
+}
+
+@media (max-width: 768px) {
+  .payment-list__scroll-hint {
+    display: block;
+  }
+}
+
 .desktop-section-nav {
   position: sticky;
   top: 8px;

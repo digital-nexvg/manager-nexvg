@@ -93,6 +93,7 @@ export function PagamentosPage() {
   const [monthlyFixedValue, setMonthlyFixedValue] = useState(0);
   const [dueDate, setDueDate] = useState(today);
   const [monthlyContractMonth, setMonthlyContractMonth] = useState(getCurrentMonthKey());
+  const [monthlyContinuation, setMonthlyContinuation] = useState(false);
 
   useEffect(() => {
     const refreshClients = async () => {
@@ -173,6 +174,11 @@ export function PagamentosPage() {
       return;
     }
 
+    if (monthlyContinuation && dueDate.slice(0, 7) !== monthlyContractMonth) {
+      alert('A data de vencimento deve pertencer ao primeiro mês escolhido.');
+      return;
+    }
+
     try {
       const nextClients = await saveRecurringContract(selectedClientId, {
         effectiveFrom: monthlyContractMonth,
@@ -180,13 +186,17 @@ export function PagamentosPage() {
         fixedValue: monthlyFixedValue,
         dueDay: Number(dueDate.slice(-2)),
         reason: paymentReason.trim(),
+        continuation: monthlyContinuation,
       });
       setClients(nextClients);
       setMonthlyPromotionalValue(0);
       setMonthlyFixedValue(0);
       setPaymentReason('');
-      setDueDate(today);
+      setDueDate(monthlyContractMonth
+        ? getDateForMonthDay(monthlyContractMonth, Number(today.slice(-2)))
+        : today);
       setMonthlyContractMonth(getCurrentMonthKey());
+      setMonthlyContinuation(false);
     } catch (error) {
       console.error('Erro ao salvar contrato recorrente:', error);
       const message = error instanceof Error ? error.message : 'Não foi possível salvar o contrato.';
@@ -326,7 +336,10 @@ export function PagamentosPage() {
                   <button
                     type="button"
                     className={`btn ${paymentMode === 'structure' ? 'btn--primary' : 'btn--secondary'}`}
-                    onClick={() => setPaymentMode('structure')}
+                    onClick={() => {
+                      setPaymentMode('structure');
+                      setMonthlyContinuation(false);
+                    }}
                   >
                     Cobrança da estrutura
                   </button>
@@ -345,7 +358,10 @@ export function PagamentosPage() {
                   <button
                     type="button"
                     className={`btn ${paymentMode === 'resource' ? 'btn--primary' : 'btn--secondary'}`}
-                    onClick={() => setPaymentMode('resource')}
+                    onClick={() => {
+                      setPaymentMode('resource');
+                      setMonthlyContinuation(false);
+                    }}
                   >
                     Adicionar Recurso
                   </button>
@@ -446,8 +462,10 @@ export function PagamentosPage() {
                   promotionalValue={monthlyPromotionalValue}
                   fixedValue={monthlyFixedValue}
                   reason={paymentReason}
+                  continuation={monthlyContinuation}
                   onSelectedClientIdChange={(clientId) => {
                     setSelectedClientId(clientId || null);
+                    setMonthlyContinuation(false);
                     const selected = clients.find((client) => client.id === clientId);
                     const rate = getClientRateForMonth(selected, monthlyContractMonth);
 
@@ -466,6 +484,7 @@ export function PagamentosPage() {
                   onDueDateChange={(value) => setDueDate(value)}
                   onContractMonthChange={(value) => {
                     setMonthlyContractMonth(value);
+                    if (!value) return;
                     const rate = getClientRateForMonth(selectedClient ?? undefined, value);
 
                     if (rate) {
@@ -473,11 +492,14 @@ export function PagamentosPage() {
                       setMonthlyFixedValue(rate.fixedValue);
                       setDueDate(getDateForMonthDay(value, rate.dueDay));
                       setPaymentReason(rate.reason ?? '');
+                    } else if (dueDate) {
+                      setDueDate(getDateForMonthDay(value, Number(dueDate.slice(-2))));
                     }
                   }}
                   onPromotionalValueChange={(value) => setMonthlyPromotionalValue(parseMoneyInput(value))}
                   onFixedValueChange={(value) => setMonthlyFixedValue(parseMoneyInput(value))}
                   onReasonChange={setPaymentReason}
+                  onContinuationChange={setMonthlyContinuation}
                   onSubmit={handleSubmitMonthly}
                 />
               )}
