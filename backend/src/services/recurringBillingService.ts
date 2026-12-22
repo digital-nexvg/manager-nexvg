@@ -126,7 +126,7 @@ async function ensureMonthlyPayment(
   });
 
   if (linkedPayment) {
-    if (linkedPayment.paid) {
+    if (linkedPayment.paid || linkedPayment.deletedAt) {
       return linkedPayment;
     }
 
@@ -147,13 +147,19 @@ async function ensureMonthlyPayment(
     where: {
       clientId: input.clientId,
       description: 'Mensalidade',
-      month: input.month,
       recurringContractId: null,
+      OR: [
+        { month: input.month },
+        { month: null, dueDate: { gte: buildDueDate(input.month, 1), lt: buildDueDate(getNextCompetence(input.month), 1) } },
+      ],
     },
     orderBy: [{ paid: 'desc' }, { createdAt: 'desc' }],
   });
 
   if (legacyPayment) {
+    if (legacyPayment.deletedAt) {
+      return legacyPayment;
+    }
     return transaction.payment.update({
       where: { id: legacyPayment.id },
       data: {
@@ -212,6 +218,7 @@ async function reconcileRecurringContractsInTransaction(
           recurringContractId: contract.id,
           paid: false,
           forecastStatus: 'projection',
+          deletedAt: null,
         },
       });
       continue;
@@ -225,7 +232,7 @@ async function reconcileRecurringContractsInTransaction(
     );
     for (const monthlyPayment of contract.payments) {
       const month = getPaymentCompetence(monthlyPayment);
-      if (!month || monthlyPayment.paid) {
+      if (!month || monthlyPayment.paid || monthlyPayment.deletedAt) {
         continue;
       }
       const forecastStatus = monthlyPayment.manuallyValidated ? 'validated' : getForecastStatus(
@@ -266,7 +273,7 @@ async function reconcileRecurringContractsInTransaction(
   }
 
   const legacyMonthlyPayments = await transaction.payment.findMany({
-    where: { recurringContractId: null, description: 'Mensalidade', ...(clientId ? { clientId } : {}) },
+    where: { recurringContractId: null, description: 'Mensalidade', deletedAt: null, ...(clientId ? { clientId } : {}) },
     include: { client: { include: { journeySteps: true } } },
     orderBy: { month: 'asc' },
   });
@@ -315,10 +322,31 @@ export async function reconcileRecurringContracts(): Promise<void> {
   );
 }
 
+export async function deleteClientPayment(clientId: string, paymentId: string): Promise<void> {
+  await prisma.$transaction(async (transaction) => {
+    const payment = await transaction.payment.findFirst({
+      where: { id: paymentId, clientId, deletedAt: null },
+    });
+    if (!payment) {
+      throw new Error('Cobrança não encontrada.');
+    }
+    if (payment.paid) {
+      throw new Error('Pagamentos recebidos não podem ser excluídos; atualize o status para corrigir o registro.');
+    }
+    const where = { id: payment.id, clientId, paid: false, deletedAt: null };
+    const deleted = payment.description === 'Mensalidade'
+      ? await transaction.payment.updateMany({ where, data: { deletedAt: new Date() } })
+      : await transaction.payment.deleteMany({ where });
+    if (!deleted.count) {
+      throw new Error('A cobrança foi alterada. Atualize a página e tente novamente.');
+    }
+  });
+}
+
 export async function setManualPaymentValidation(clientId: string, paymentId: string, validate: boolean) {
   return prisma.$transaction(async (transaction) => {
     const payment = await transaction.payment.findFirst({
-      where: { id: paymentId, clientId },
+      where: { id: paymentId, clientId, deletedAt: null },
       include: { recurringContract: true },
     });
     if (!payment || payment.description !== 'Mensalidade') {
@@ -347,6 +375,7 @@ export async function setManualPaymentValidation(clientId: string, paymentId: st
           description: 'Mensalidade',
           month: previousMonth,
           paid: true,
+          deletedAt: null,
           recurringContractId: payment.recurringContractId,
         },
       });
@@ -360,6 +389,7 @@ export async function setManualPaymentValidation(clientId: string, paymentId: st
         id: payment.id,
         clientId,
         paid: false,
+        deletedAt: null,
         manuallyValidated: payment.manuallyValidated,
         forecastStatus: payment.forecastStatus,
       },
@@ -422,11 +452,119 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
       where: { clientId },
       include: { rates: true },
     });
+    const linkedPayment = existing
+      ? await transaction.payment.findUnique({
+          where: { recurringContractId_month: { recurringContractId: existing.id, month: input.effectiveFrom } },
+        })
+      : null;
+    const deletedPayment = linkedPayment ? (linkedPayment.deletedAt ? linkedPayment : null) : await transaction.payment.findFirst({
+      where: {
+        clientId,
+        description: 'Mensalidade',
+        recurringContractId: null,
+        deletedAt: { not: null },
+        OR: [
+          { month: input.effectiveFrom },
+          {
+            month: null,
+            dueDate: {
+              gte: buildDueDate(input.effectiveFrom, 1),
+              lt: buildDueDate(getNextCompetence(input.effectiveFrom), 1),
+            },
+          },
+        ],
+      },
+    });
+
+    if (deletedPayment) {
+      const activePayment = await transaction.payment.findFirst({
+        where: {
+          clientId,
+          description: 'Mensalidade',
+          deletedAt: null,
+          id: { not: deletedPayment.id },
+          OR: [
+            { month: input.effectiveFrom },
+            {
+              month: null,
+              dueDate: {
+                gte: buildDueDate(input.effectiveFrom, 1),
+                lt: buildDueDate(getNextCompetence(input.effectiveFrom), 1),
+              },
+            },
+          ],
+        },
+      });
+      if (activePayment) {
+        throw new Error('Já existe uma mensalidade para este mês.');
+      }
+      const contract = existing
+        ? await transaction.recurringContract.update({
+            where: { id: existing.id },
+            data: {
+              status: 'active',
+              requiresReview: false,
+              suspendedReason: null,
+              startedAtMonth: input.effectiveFrom < existing.startedAtMonth ? input.effectiveFrom : existing.startedAtMonth,
+            },
+          })
+        : await transaction.recurringContract.create({
+            data: { clientId, startedAtMonth: input.effectiveFrom, status: 'active', requiresReview: false },
+          });
+      if (!existing || existing.requiresReview) {
+        await transaction.recurringContractRate.upsert({
+          where: { recurringContractId_effectiveFrom: { recurringContractId: contract.id, effectiveFrom: input.effectiveFrom } },
+          create: {
+            recurringContractId: contract.id, effectiveFrom: input.effectiveFrom,
+            fixedValue: input.fixedValue, promotionalValue: input.promotionalValue, dueDay: input.dueDay,
+            reason: input.reason?.trim() || null,
+          },
+          update: {
+            fixedValue: input.fixedValue, promotionalValue: input.promotionalValue,
+            dueDay: input.dueDay, reason: input.reason?.trim() || null,
+          },
+        });
+      }
+      const previousPayment = await transaction.payment.findUnique({
+        where: {
+          recurringContractId_month: {
+            recurringContractId: contract.id,
+            month: getPreviousCompetence(input.effectiveFrom),
+          },
+        },
+      });
+      const restored = await transaction.payment.updateMany({
+        where: { id: deletedPayment.id, clientId, paid: false, deletedAt: { not: null } },
+        data: {
+          deletedAt: null,
+          recurringContractId: contract.id,
+          month: input.effectiveFrom,
+          createdMonth: input.effectiveFrom,
+          reason: input.reason?.trim() || null,
+          value: input.promotionalValue,
+          fixedValue: input.fixedValue,
+          promotionalValue: input.promotionalValue,
+          dueDate: buildDueDate(input.effectiveFrom, input.dueDay),
+          forecastStatus: input.continuation
+            ? 'validated'
+            : getForecastStatus(input.effectiveFrom, contract.startedAtMonth, Boolean(previousPayment?.paid && !previousPayment.deletedAt)),
+          manuallyValidated: Boolean(input.continuation),
+          status: 'pending',
+          paymentDate: null,
+        },
+      });
+      if (!restored.count) {
+        throw new Error('A mensalidade foi alterada. Atualize a página e tente novamente.');
+      }
+      return contract;
+    }
+
     if (input.continuation) {
       const overlappingPayment = await transaction.payment.findFirst({
         where: {
           clientId,
           description: 'Mensalidade',
+          deletedAt: null,
           OR: [
             { month: { gte: input.effectiveFrom, lte: forecastEndMonth } },
             {
@@ -551,7 +689,7 @@ export async function updateRecurringPayment(
 
   return prisma.$transaction(async (transaction) => {
     const payment = await transaction.payment.findFirst({
-      where: { id: paymentId, clientId },
+      where: { id: paymentId, clientId, deletedAt: null },
       include: {
         client: { include: { journeySteps: true } },
         recurringContract: {
@@ -584,7 +722,7 @@ export async function updateRecurringPayment(
       Number(payment.value),
     );
     const updated = await transaction.payment.update({
-      where: { id: payment.id },
+      where: { id: payment.id, deletedAt: null },
       data: {
         paid,
         status: paid ? 'paid' : 'pending',
@@ -623,11 +761,12 @@ export async function updateRecurringPayment(
               description: 'Mensalidade',
               month: nextMonth,
               recurringContractId: null,
+              deletedAt: null,
             },
             orderBy: [{ paid: 'desc' }, { createdAt: 'asc' }],
           });
 
-      if (nextPayment && !nextPayment.paid && !nextPayment.manuallyValidated) {
+      if (nextPayment && !nextPayment.deletedAt && !nextPayment.paid && !nextPayment.manuallyValidated) {
         await transaction.payment.update({
           where: { id: nextPayment.id },
           data: {

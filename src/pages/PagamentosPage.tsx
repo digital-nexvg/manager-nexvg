@@ -254,7 +254,8 @@ export function PagamentosPage() {
     setClients(nextClients);
 
     try {
-      await deletePaymentFromClient(clientId, paymentId);
+      const refreshedClients = await deletePaymentFromClient(clientId, paymentId);
+      setClients(refreshedClients);
     } catch (error) {
       if (!(error instanceof BillingRefreshError)) setClients(previousClients);
       handleBillingError(error, 'Não foi possível excluir a mensalidade. Tente novamente.');

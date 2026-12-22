@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../config/prisma';
 import {
   reconcileRecurringContracts,
+  deleteClientPayment,
   saveRecurringContract,
   setManualPaymentValidation,
   updateRecurringPayment,
@@ -69,7 +70,7 @@ export const clientController = {
       await reconcileRecurringContracts();
       const clients = await prisma.client.findMany({
         include: {
-          payments: true,
+          payments: { where: { deletedAt: null } },
           recurringContract: { include: { rates: { orderBy: { effectiveFrom: 'asc' } } } },
           journeySteps: true,
           journeyNotes: true,
@@ -239,6 +240,7 @@ export const clientController = {
               description: 'Mensalidade',
               paid: false,
               forecastStatus: 'projection',
+              deletedAt: null,
             },
           });
         } else if (recurringContract && !recurringContract.requiresReview) {
@@ -296,7 +298,7 @@ export const clientController = {
       }
 
       const payment = await prisma.payment.updateMany({
-        where: { id: paymentId ?? '', clientId: clientId ?? '' },
+        where: { id: paymentId ?? '', clientId: clientId ?? '', deletedAt: null },
         data: { reason: reason.trim() || null },
       });
 
@@ -343,19 +345,7 @@ export const clientController = {
     try {
       const clientId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       const paymentId = Array.isArray(req.params.paymentId) ? req.params.paymentId[0] : req.params.paymentId;
-      const payment = await prisma.payment.findFirst({
-        where: { id: paymentId ?? '', clientId: clientId ?? '' },
-      });
-
-      if (!payment) {
-        throw new Error('Cobrança não encontrada.');
-      }
-
-      if (payment.paid) {
-        throw new Error('Pagamentos recebidos não podem ser excluídos; atualize o status para corrigir o registro.');
-      }
-
-      await prisma.payment.delete({ where: { id: payment.id } });
+      await deleteClientPayment(clientId ?? '', paymentId ?? '');
       return res.status(204).send();
     } catch (error) {
       next(error);

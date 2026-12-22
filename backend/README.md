@@ -37,6 +37,8 @@ A migração `20261211190000_add_manual_payment_validation` permite validar manu
 
 Em Financeiro > Iniciar cobrança > Mensalidade, a opção de continuidade usa o mês do primeiro vencimento, inclusive no passado, para um cliente mensalista ativo. O valor informado é igual antes e após o vencimento. O mês inicial é validado manualmente; os seguintes são liberados pelo pagamento do mês anterior. A geração vai até seis meses após o mês atual e é recusada se já houver mensalidades no período, preservando o histórico.
 
+A migração `20261222123000_add_payment_deletion_marker` impede que uma mensalidade excluída seja recriada automaticamente. A exclusão requer confirmação e não permite apagar pagamentos recebidos. Para recriar um mês excluído, selecione-o em Financeiro > Iniciar cobrança > Mensalidade (use continuidade para meses passados); somente esse mês será recriado, sem alterar mensalidades posteriores.
+
 Ao registrar um pagamento, a reconciliação processa apenas o cliente afetado; a reconciliação completa continua na listagem e na rotina periódica. O dashboard e o financeiro podem exibir dados salvos no navegador enquanto atualizam. No financeiro, alterações ficam desativadas até os clientes serem atualizados; se a atualização falhar, é possível tentar novamente.
 
 Antes de aplicar a migração em produção, faça backup do banco e revise a lista de contratos legados que será inferida. O deploy do backend executa `prisma migrate deploy` no `prestart`.

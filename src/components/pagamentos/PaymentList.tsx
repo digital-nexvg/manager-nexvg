@@ -87,6 +87,7 @@ export function PaymentList({ client, readOnly = false, onTogglePayment, onSetMa
   const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null);
   const [reasonDraft, setReasonDraft] = useState('');
   const [paymentToConfirm, setPaymentToConfirm] = useState<Payment | null>(null);
+  const [paymentToDelete, setPaymentToDelete] = useState<Payment | null>(null);
   const [paymentDate, setPaymentDate] = useState(getTodayLocal);
   const isProjection = (payment: Payment) =>
     payment.forecastStatus === 'projection' && !payment.paid;
@@ -298,12 +299,12 @@ export function PaymentList({ client, readOnly = false, onTogglePayment, onSetMa
                                 </button>
                               ) : null}
 
-                              {!paymentIsProjection && !payment.paid ? (
+                              {!payment.paid ? (
                                 <button
                                   type="button"
                                   className="btn btn--danger btn--small"
                                   disabled={readOnly}
-                                  onClick={() => onDeletePayment(client.id, payment.id)}
+                                  onClick={() => setPaymentToDelete(payment)}
                                 >
                                   Excluir
                                 </button>
@@ -354,6 +355,35 @@ export function PaymentList({ client, readOnly = false, onTogglePayment, onSetMa
                 }}
               >
                 Confirmar
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {paymentToDelete ? (
+        <div className="confirmation-modal" role="dialog" aria-modal="true" aria-labelledby={`delete-payment-title-${paymentToDelete.id}`}>
+          <div className="confirmation-modal__card">
+            <h3 id={`delete-payment-title-${paymentToDelete.id}`}>Confirmar exclusão</h3>
+            <p>
+              Excluir {paymentToDelete.reason || paymentToDelete.description} com vencimento em {formatDate(paymentToDelete.dueDate)}?
+              {paymentToDelete.description === 'Mensalidade'
+                ? ' A mensalidade não será recriada automaticamente, mas poderá ser cadastrada novamente para esse mês.'
+                : ''}
+            </p>
+            <div className="confirmation-modal__actions">
+              <button type="button" className="btn btn--secondary" onClick={() => setPaymentToDelete(null)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger"
+                disabled={readOnly}
+                onClick={() => {
+                  onDeletePayment(client.id, paymentToDelete.id);
+                  setPaymentToDelete(null);
+                }}
+              >
+                Confirmar exclusão
               </button>
             </div>
           </div>

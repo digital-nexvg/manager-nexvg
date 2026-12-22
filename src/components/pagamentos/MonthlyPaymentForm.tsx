@@ -66,7 +66,7 @@ export function MonthlyPaymentForm({
         </label>
       ) : null}
       {continuation && selectedClient ? (
-        <p>O mês do primeiro vencimento ficará validado para pagamento. Os próximos serão liberados conforme o pagamento do mês anterior. O período não pode conter mensalidades já cadastradas.</p>
+        <p>O mês do primeiro vencimento ficará validado para pagamento. Os próximos serão liberados conforme o pagamento do mês anterior. Se o mês tiver sido excluído, somente ele será recriado; caso contrário, o período não pode conter mensalidades já cadastradas.</p>
       ) : null}
       <div className={`monthly-payment-form__table${continuation ? ' monthly-payment-form__table--continuation' : ''}`} role="table" aria-label="Cadastro de mensalidade">
         <div className="monthly-payment-form__table-head" role="row">
