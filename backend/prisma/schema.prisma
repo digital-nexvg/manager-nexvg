@@ -94,6 +94,7 @@ model RecurringContract {
   id              String                  @id @default(cuid())
   clientId        String                  @unique
   startedAtMonth  String
+  contractMonth   String?
   status          String                  @default("needs_review")
   requiresReview  Boolean                 @default(true)
   suspendedReason String?

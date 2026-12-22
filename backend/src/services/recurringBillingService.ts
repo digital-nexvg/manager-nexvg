@@ -16,6 +16,7 @@ const BUSINESS_TIME_ZONE = 'America/Sao_Paulo';
 
 export type RecurringContractInput = {
   effectiveFrom: string;
+  contractMonth?: string;
   promotionalValue: number;
   fixedValue: number;
   dueDay: number;
@@ -273,7 +274,7 @@ async function reconcileRecurringContractsInTransaction(
         clientId: contract.clientId,
         contractId: contract.id,
         month,
-        createdMonth: contract.startedAtMonth,
+        createdMonth: contract.contractMonth ?? contract.startedAtMonth,
         fixedValue: Number(rate.fixedValue),
         promotionalValue: Number(rate.promotionalValue),
         dueDay: rate.dueDay,
@@ -420,6 +421,10 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.effectiveFrom)) {
     throw new Error('A competência deve estar no formato AAAA-MM.');
   }
+  if (input.contractMonth !== undefined &&
+      (typeof input.contractMonth !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(input.contractMonth))) {
+    throw new Error('O mês do contrato deve estar no formato AAAA-MM.');
+  }
 
   if (!input.continuation && input.effectiveFrom < getMonthKey()) {
     throw new Error('A competência inicial não pode estar no passado.');
@@ -499,10 +504,14 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
               requiresReview: false,
               suspendedReason: null,
               startedAtMonth: input.effectiveFrom < existing.startedAtMonth ? input.effectiveFrom : existing.startedAtMonth,
+              ...(!input.continuation && input.contractMonth ? { contractMonth: input.contractMonth } : {}),
             },
           })
         : await transaction.recurringContract.create({
-            data: { clientId, startedAtMonth: input.effectiveFrom, status: 'active', requiresReview: false },
+            data: {
+              clientId, startedAtMonth: input.effectiveFrom,
+              contractMonth: input.contractMonth ?? input.effectiveFrom, status: 'active', requiresReview: false,
+            },
           });
       if (!existing || existing.requiresReview) {
         await transaction.recurringContractRate.upsert({
@@ -532,7 +541,7 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
           deletedAt: null,
           recurringContractId: contract.id,
           month: input.effectiveFrom,
-          createdMonth: input.effectiveFrom,
+          createdMonth: input.continuation ? input.effectiveFrom : input.contractMonth ?? contract.contractMonth ?? input.effectiveFrom,
           reason: input.reason?.trim() || null,
           value: input.promotionalValue,
           fixedValue: input.fixedValue,
@@ -583,12 +592,14 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
             status: 'active',
             requiresReview: false,
             suspendedReason: null,
+            ...(!input.continuation && input.contractMonth ? { contractMonth: input.contractMonth } : {}),
           },
         })
       : await transaction.recurringContract.create({
           data: {
             clientId,
             startedAtMonth: input.effectiveFrom,
+            contractMonth: input.contractMonth ?? input.effectiveFrom,
             status: 'active',
             requiresReview: false,
           },
@@ -647,7 +658,7 @@ export async function saveRecurringContract(clientId: string, input: RecurringCo
         clientId,
         contractId: contract.id,
         month,
-        createdMonth: input.effectiveFrom,
+        createdMonth: input.continuation ? input.effectiveFrom : input.contractMonth ?? contract.contractMonth ?? input.effectiveFrom,
         fixedValue: Number(monthlyRate.fixedValue),
         promotionalValue: Number(monthlyRate.promotionalValue),
         dueDay: monthlyRate.dueDay,

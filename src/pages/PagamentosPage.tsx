@@ -97,7 +97,7 @@ export function PagamentosPage() {
   const [monthlyPromotionalValue, setMonthlyPromotionalValue] = useState(0);
   const [monthlyFixedValue, setMonthlyFixedValue] = useState(0);
   const [monthlyContinuationValue, setMonthlyContinuationValue] = useState(0);
-  const [dueDate, setDueDate] = useState(today);
+  const [dueDate, setDueDate] = useState('');
   const [monthlyContractMonth, setMonthlyContractMonth] = useState(getCurrentMonthKey());
   const [monthlyContinuation, setMonthlyContinuation] = useState(false);
 
@@ -204,9 +204,10 @@ export function PagamentosPage() {
     }
 
     try {
-      const effectiveFrom = monthlyContinuation ? dueDate.slice(0, 7) : monthlyContractMonth;
+      const effectiveFrom = dueDate.slice(0, 7);
       const nextClients = await saveRecurringContract(selectedClientId, {
         effectiveFrom,
+        ...(!monthlyContinuation ? { contractMonth: monthlyContractMonth } : {}),
         promotionalValue: monthlyContinuation ? monthlyContinuationValue : monthlyPromotionalValue,
         fixedValue: monthlyContinuation ? monthlyContinuationValue : monthlyFixedValue,
         dueDay: Number(dueDate.slice(-2)),
@@ -224,7 +225,7 @@ export function PagamentosPage() {
     setMonthlyFixedValue(0);
     setMonthlyContinuationValue(0);
     setPaymentReason('');
-    setDueDate(today);
+    setDueDate('');
     setMonthlyContractMonth(getCurrentMonthKey());
     setMonthlyContinuation(false);
   };
@@ -393,6 +394,9 @@ export function PagamentosPage() {
                     type="button"
                     className={`btn ${paymentMode === 'monthly' ? 'btn--primary' : 'btn--secondary'}`}
                     onClick={() => {
+                      if (paymentMode !== 'monthly' && (!selectedClient?.recurringContract || selectedClient.recurringContract.requiresReview)) {
+                        setDueDate('');
+                      }
                       setPaymentMode('monthly');
                       if (selectedClient && (selectedClient.status !== 'active' || selectedClient.billingType !== 'monthly' || getClientStatusKey(selectedClient) === 'inactive')) {
                         setSelectedClientId(null);
@@ -517,38 +521,28 @@ export function PagamentosPage() {
                     setSelectedClientId(clientId || null);
                     setMonthlyContinuation(false);
                     const selected = clients.find((client) => client.id === clientId);
-                    const rate = getClientRateForMonth(selected, monthlyContractMonth);
+                    setMonthlyContractMonth(selected?.recurringContract?.contractMonth ?? selected?.recurringContract?.startedAtMonth ?? getCurrentMonthKey());
+                    const requestedMonth = dueDate ? dueDate.slice(0, 7) : getCurrentMonthKey();
+                    const firstBillingMonth = selected?.recurringContract?.startedAtMonth;
+                    const billingMonth = firstBillingMonth && firstBillingMonth > requestedMonth ? firstBillingMonth : requestedMonth;
+                    const rate = getClientRateForMonth(selected, billingMonth);
 
                     if (rate) {
                       setMonthlyPromotionalValue(rate.promotionalValue);
                       setMonthlyFixedValue(rate.fixedValue);
-                      setDueDate(getDateForMonthDay(monthlyContractMonth, rate.dueDay));
+                      setDueDate(selected?.recurringContract?.requiresReview
+                        ? ''
+                        : getDateForMonthDay(billingMonth, rate.dueDay));
                       setPaymentReason(rate.reason ?? '');
                     } else {
                       setMonthlyPromotionalValue(0);
                       setMonthlyFixedValue(0);
-                      setDueDate(today);
+                      setDueDate('');
                       setPaymentReason('');
                     }
                   }}
-                  onDueDateChange={(value) => {
-                    setDueDate(value);
-                    if (monthlyContinuation && value) setMonthlyContractMonth(value.slice(0, 7));
-                  }}
-                  onContractMonthChange={(value) => {
-                    setMonthlyContractMonth(value);
-                    if (!value) return;
-                    const rate = getClientRateForMonth(selectedClient ?? undefined, value);
-
-                    if (rate) {
-                      setMonthlyPromotionalValue(rate.promotionalValue);
-                      setMonthlyFixedValue(rate.fixedValue);
-                      setDueDate(getDateForMonthDay(value, rate.dueDay));
-                      setPaymentReason(rate.reason ?? '');
-                    } else if (dueDate) {
-                      setDueDate(getDateForMonthDay(value, Number(dueDate.slice(-2))));
-                    }
-                  }}
+                  onDueDateChange={setDueDate}
+                  onContractMonthChange={setMonthlyContractMonth}
                   onPromotionalValueChange={(value) => setMonthlyPromotionalValue(parseMoneyInput(value))}
                   onFixedValueChange={(value) => setMonthlyFixedValue(parseMoneyInput(value))}
                   onContinuationValueChange={(value) => setMonthlyContinuationValue(parseMoneyInput(value))}
@@ -557,7 +551,7 @@ export function PagamentosPage() {
                     setMonthlyContinuation(value);
                     if (value) {
                       setMonthlyContinuationValue(monthlyPromotionalValue);
-                      if (dueDate) setMonthlyContractMonth(dueDate.slice(0, 7));
+                      setDueDate('');
                     }
                   }}
                   onSubmit={handleSubmitMonthly}

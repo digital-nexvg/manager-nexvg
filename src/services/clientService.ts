@@ -233,6 +233,7 @@ export async function saveRecurringContract(
   clientId: string,
   contract: {
     effectiveFrom: string;
+    contractMonth?: string;
     promotionalValue: number;
     fixedValue: number;
     dueDay: number;

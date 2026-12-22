@@ -47,6 +47,7 @@ export type RecurringContractRate = {
 export type RecurringContract = {
   id: string;
   startedAtMonth: string;
+  contractMonth?: string | null;
   status: 'needs_review' | 'active' | 'inactive';
   requiresReview: boolean;
   suspendedReason?: 'nonpayment' | 'client_inactive' | 'cancelled';

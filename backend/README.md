@@ -37,6 +37,8 @@ A migração `20261211190000_add_manual_payment_validation` permite validar manu
 
 Em Financeiro > Iniciar cobrança > Mensalidade, a opção de continuidade usa o mês do primeiro vencimento, inclusive no passado, para um cliente mensalista ativo. O valor informado é igual antes e após o vencimento. O mês inicial é validado manualmente; os seguintes são liberados pelo pagamento do mês anterior. A geração vai até seis meses após o mês atual e é recusada se já houver mensalidades no período, preservando o histórico.
 
+A migração `20261222160000_add_recurring_contract_month` separa o mês do contrato da primeira competência de cobrança. Para novos contratos, é necessário escolher a data do primeiro vencimento: as mensalidades começam nesse mês, sem gerar cobranças nos meses anteriores; a previsão continua limitada a seis meses após o mês atual. Contratos existentes mantêm suas mensalidades e usam o início anteriormente registrado quando não houver mês do contrato separado.
+
 A migração `20261222123000_add_payment_deletion_marker` impede que uma mensalidade excluída seja recriada automaticamente. A exclusão requer confirmação e não permite apagar pagamentos recebidos. Para recriar um mês excluído, selecione-o em Financeiro > Iniciar cobrança > Mensalidade (use continuidade para meses passados); somente esse mês será recriado, sem alterar mensalidades posteriores.
 
 Para mensalidades legadas sem mês informado ou com o mês vazio, a competência usada na reconciliação e na restauração é a do vencimento.

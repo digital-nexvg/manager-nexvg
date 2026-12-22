@@ -48,6 +48,84 @@ test('cancellation and inactive status suspend contract continuity', () => {
   assert.equal(getClientSuspensionReason('active', false), null);
 });
 
+test('new contract starts billing in the selected due month and preserves the contract month', async () => {
+  const contractMonth = getCurrentCompetence();
+  const firstMonth = getNextCompetence(getNextCompetence(contractMonth));
+  const client = { status: 'active', billingType: 'monthly', journeySteps: [] };
+  type Rate = { effectiveFrom: string; fixedValue: number; promotionalValue: number; dueDay: number; reason: string | null };
+  type MockPayment = {
+    id: string; clientId: string; recurringContractId: string; month: string; createdMonth: string;
+    description: string; dueDate: Date; deletedAt: Date | null; paid: boolean; forecastStatus: string;
+    manuallyValidated: boolean; value: number; fixedValue: number; promotionalValue: number;
+  };
+  const contract = {
+    id: 'contract', clientId: 'client', startedAtMonth: '', contractMonth: null as string | null,
+    status: 'active', requiresReview: false, client, rates: [] as Rate[],
+  };
+  let contractExists = false;
+  const payments: MockPayment[] = [];
+  const transaction = {
+    client: { findUnique: async () => client },
+    recurringContract: {
+      findUnique: async () => contractExists ? contract : null,
+      create: async (args: { data: Partial<typeof contract> }) => {
+        contractExists = true;
+        return Object.assign(contract, args.data);
+      },
+      findMany: async () => contractExists ? [{ ...contract, payments: [...payments] }] : [],
+    },
+    recurringContractRate: {
+      upsert: async (args: { create: Rate }) => {
+        contract.rates.push(args.create);
+        return args.create;
+      },
+    },
+    payment: {
+      findFirst: async (args: { where: { id?: string } }) => {
+        const payment = payments.find((item) => item.id === args.where.id);
+        return payment ? { ...payment, client, recurringContract: contract } : null;
+      },
+      findUnique: async (args: { where: { recurringContractId_month: { month: string } } }) =>
+        payments.find((payment) => payment.month === args.where.recurringContractId_month.month) ?? null,
+      findMany: async () => [],
+      create: async (args: { data: Omit<MockPayment, 'id' | 'deletedAt'> }) => {
+        const payment = { ...args.data, id: args.data.month, deletedAt: null };
+        payments.push(payment);
+        return payment;
+      },
+      update: async (args: { where: { id: string }; data: Partial<MockPayment> }) => {
+        const payment = payments.find((item) => item.id === args.where.id);
+        assert.ok(payment);
+        return Object.assign(payment, args.data);
+      },
+    },
+  };
+  const originalTransaction = Reflect.get(prisma, '$transaction');
+  Reflect.set(prisma, '$transaction', async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction));
+  try {
+    const input = { contractMonth, effectiveFrom: firstMonth, fixedValue: 100, promotionalValue: 80, dueDay: 15 };
+    await assert.rejects(saveRecurringContract('client', { ...input, contractMonth: '2026-13' }), /mês do contrato/i);
+    await saveRecurringContract('client', input);
+    assert.equal(contract.contractMonth, contractMonth);
+    assert.equal(contract.startedAtMonth, firstMonth);
+    assert.deepEqual(payments.map((payment) => payment.month), listCompetences(firstMonth, getForecastEndMonth(contractMonth)));
+    assert.equal(payments[0].dueDate.toISOString().slice(0, 10), `${firstMonth}-15`);
+    assert.equal(payments[0].createdMonth, contractMonth);
+    assert.equal(payments[0].forecastStatus, 'initial');
+    assert.equal(payments[1].forecastStatus, 'projection');
+
+    payments.pop();
+    await reconcileRecurringContracts();
+    assert.equal(payments[payments.length - 1].createdMonth, contractMonth);
+    assert.ok(payments.every((payment) => payment.month >= firstMonth));
+
+    await updateRecurringPayment('client', firstMonth, true, `${firstMonth}-15`);
+    assert.equal(payments[1].forecastStatus, 'validated');
+  } finally {
+    Reflect.set(prisma, '$transaction', originalTransaction);
+  }
+});
+
 test('paying the first month generates the rolling forecast and validates only the next month', async () => {
   const month = getCurrentCompetence();
   const client = { status: 'active', billingType: 'monthly', journeySteps: [] };
@@ -162,7 +240,7 @@ test('continuation creates a payable first month without changing history and va
   const oldMonth = getPreviousCompetence(start);
   const client = { status: 'active', billingType: 'monthly', journeySteps: [] };
   const rate = { effectiveFrom: oldMonth, fixedValue: 100, promotionalValue: 80, dueDay: 10, reason: null };
-  const contract = { id: 'contract', clientId: 'client', startedAtMonth: oldMonth, status: 'active', requiresReview: false, rates: [rate], client };
+  const contract = { id: 'contract', clientId: 'client', startedAtMonth: oldMonth, contractMonth: oldMonth, status: 'active', requiresReview: false, rates: [rate], client };
   type MockPayment = {
     id: string; clientId: string; recurringContractId: string | null; month: string;
     description: string; dueDate: Date; paid: boolean; forecastStatus: string;
@@ -219,6 +297,7 @@ test('continuation creates a payable first month without changing history and va
     const input = { effectiveFrom: start, fixedValue: 100, promotionalValue: 80, dueDay: 10, continuation: true };
     await assert.rejects(saveRecurringContract('client', { ...input, continuation: false }), /passado/);
     await saveRecurringContract('client', input);
+    assert.equal(contract.contractMonth, oldMonth);
     assert.equal(history.paid, true);
     assert.equal(history.value, 70);
     const first = payments.find((payment) => payment.month === start);

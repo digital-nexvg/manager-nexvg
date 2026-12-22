@@ -46,6 +46,9 @@ export function MonthlyPaymentForm({
   const selectedClient = clients.find((client) => client.id === selectedClientId);
   const contractNeedsReview = selectedClient?.recurringContract?.requiresReview ?? false;
   const hasContract = Boolean(selectedClient?.recurringContract);
+  const dueDateLabel = continuation || !hasContract || contractNeedsReview
+    ? 'Primeiro vencimento'
+    : 'Data de vencimento';
 
   return (
     <form
@@ -67,12 +70,14 @@ export function MonthlyPaymentForm({
       ) : null}
       {continuation && selectedClient ? (
         <p>O mês do primeiro vencimento ficará validado para pagamento. Os próximos serão liberados conforme o pagamento do mês anterior. Se o mês tiver sido excluído, somente ele será recriado; caso contrário, o período não pode conter mensalidades já cadastradas.</p>
+      ) : !continuation ? (
+        <p>Escolha o primeiro vencimento para definir quando a mensalidade começa. Cobranças anteriores de contratos existentes são mantidas.</p>
       ) : null}
       <div className={`monthly-payment-form__table${continuation ? ' monthly-payment-form__table--continuation' : ''}`} role="table" aria-label="Cadastro de mensalidade">
         <div className="monthly-payment-form__table-head" role="row">
           <span role="columnheader">Empresa</span>
           {!continuation ? <span role="columnheader">Mês do contrato</span> : null}
-          <span role="columnheader">Data de vencimento</span>
+          <span role="columnheader">{dueDateLabel}</span>
           {continuation ? <span role="columnheader">Valor mensal</span> : (
             <>
               <span role="columnheader">Valor promocional</span>
@@ -96,13 +101,13 @@ export function MonthlyPaymentForm({
           {!continuation ? (
             <label className="monthly-payment-form__table-cell" role="row">
               <span className="monthly-payment-form__mobile-label">Mês do contrato</span>
-              <input required type="month" value={contractMonth} onChange={(event) => onContractMonthChange(event.target.value)} />
+              <input required aria-label="Mês do contrato" type="month" value={contractMonth} onChange={(event) => onContractMonthChange(event.target.value)} />
             </label>
           ) : null}
 
           <label className="monthly-payment-form__table-cell" role="row">
-            <span className="monthly-payment-form__mobile-label">Data de vencimento</span>
-            <input required aria-label="Data de vencimento" type="date" value={dueDate} onChange={(event) => onDueDateChange(event.target.value)} />
+            <span className="monthly-payment-form__mobile-label">{dueDateLabel}</span>
+            <input required aria-label={dueDateLabel} type="date" value={dueDate} onChange={(event) => onDueDateChange(event.target.value)} />
           </label>
 
           {continuation ? (
