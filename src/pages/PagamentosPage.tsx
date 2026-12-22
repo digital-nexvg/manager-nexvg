@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MonthlyPaymentForm } from '../components/pagamentos/MonthlyPaymentForm';
 import { PaymentList } from '../components/pagamentos/PaymentList';
 import { StructurePaymentForm } from '../components/pagamentos/StructurePaymentForm';
@@ -79,6 +79,7 @@ const buildStructureSchedule = (startDate: string, quantity: number): string[] =
 export function PagamentosPage() {
   const [clients, setClients] = useState<Client[]>(getCachedClients);
   const [clientsStatus, setClientsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const clientsRequestId = useRef(0);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [filters, setFilters] = useState(defaultClientFilters);
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'pending' | 'overdue' | 'unvalidated'>('all');
@@ -102,17 +103,16 @@ export function PagamentosPage() {
 
   useEffect(() => {
     let active = true;
-    let requestId = 0;
     const refreshClients = async () => {
-      const currentRequest = ++requestId;
+      const currentRequest = ++clientsRequestId.current;
       setClientsStatus('loading');
       try {
         const nextClients = await fetchClientsFromApi();
-        if (!active || currentRequest !== requestId) return;
+        if (!active || currentRequest !== clientsRequestId.current) return;
         setClients(nextClients);
         setClientsStatus('ready');
       } catch (error) {
-        if (!active || currentRequest !== requestId) return;
+        if (!active || currentRequest !== clientsRequestId.current) return;
         console.error('Não foi possível atualizar os clientes:', error);
         setClientsStatus('error');
       }
@@ -255,9 +255,21 @@ export function PagamentosPage() {
 
     try {
       const refreshedClients = await deletePaymentFromClient(clientId, paymentId);
+      clientsRequestId.current += 1;
       setClients(refreshedClients);
+      setClientsStatus('ready');
+      if (refreshedClients.some((client) =>
+        client.id === clientId && client.payments.some((payment) => payment.id === paymentId),
+      )) {
+        console.error('A cobrança excluída ainda consta na resposta do servidor.', { clientId, paymentId });
+        alert('Não foi possível confirmar a exclusão: a cobrança ainda aparece no servidor. Verifique a atualização do sistema e tente novamente.');
+      }
     } catch (error) {
-      if (!(error instanceof BillingRefreshError)) setClients(previousClients);
+      if (error instanceof BillingRefreshError) {
+        clientsRequestId.current += 1;
+      } else {
+        setClients(previousClients);
+      }
       handleBillingError(error, 'Não foi possível excluir a mensalidade. Tente novamente.');
     }
   };

@@ -304,6 +304,23 @@ test('deleted monthly charges stay excluded through reconciliation and can be re
     await reconcileRecurringContracts();
     assert.equal(payments.length, months.length);
     assert.ok(payments[0].deletedAt);
+
+    const lastForecastMonth = months[months.length - 1];
+    const nextMonth = getNextCompetence(lastForecastMonth);
+    payments.push({
+      ...payments[payments.length - 1],
+      id: nextMonth,
+      month: nextMonth,
+      dueDate: new Date(`${nextMonth}-10T00:00:00Z`),
+      deletedAt: null,
+    });
+    await deleteClientPayment('client', lastForecastMonth);
+    await deleteClientPayment('client', nextMonth);
+    await reconcileRecurringContracts();
+    assert.ok(payments.find((payment) => payment.id === lastForecastMonth)?.deletedAt);
+    assert.ok(payments.find((payment) => payment.id === nextMonth)?.deletedAt);
+    assert.equal(payments.length, months.length + 1);
+
     await assert.rejects(updateRecurringPayment('client', month, true), /não encontrada/);
     await assert.rejects(setManualPaymentValidation('client', month, true), /não encontrada/);
 
