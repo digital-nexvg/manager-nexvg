@@ -35,7 +35,9 @@ Ao inativar um cliente ou mudar seu tipo para híbrido, as projeções não vali
 
 A migração `20261211190000_add_manual_payment_validation` permite validar manualmente uma mensalidade não validada na tela Financeiro. A validação manual permanece mesmo sem o pagamento anterior e pode ser desfeita enquanto a mensalidade estiver em aberto; ao desfazê-la, a validação automática volta a prevalecer. Mensalidades validadas manualmente também integram a RMPV e são preservadas na inativação.
 
-Em Financeiro > Iniciar cobrança > Mensalidade, a opção de continuidade permite escolher o primeiro mês, inclusive no passado, para um cliente mensalista ativo. O mês inicial é validado manualmente; os seguintes são liberados pelo pagamento do mês anterior. A geração vai até seis meses após o mês atual e é recusada se já houver mensalidades no período, preservando o histórico.
+Em Financeiro > Iniciar cobrança > Mensalidade, a opção de continuidade usa o mês do primeiro vencimento, inclusive no passado, para um cliente mensalista ativo. O valor informado é igual antes e após o vencimento. O mês inicial é validado manualmente; os seguintes são liberados pelo pagamento do mês anterior. A geração vai até seis meses após o mês atual e é recusada se já houver mensalidades no período, preservando o histórico.
+
+Ao registrar um pagamento, a reconciliação processa apenas o cliente afetado; a reconciliação completa continua na listagem e na rotina periódica. O dashboard e o financeiro podem exibir dados salvos no navegador enquanto atualizam. No financeiro, alterações ficam desativadas até os clientes serem atualizados; se a atualização falhar, é possível tentar novamente.
 
 Antes de aplicar a migração em produção, faça backup do banco e revise a lista de contratos legados que será inferida. O deploy do backend executa `prisma migrate deploy` no `prestart`.
 

@@ -5,6 +5,7 @@ import { getClientStatusKey, getClientStatusLabel } from '../../utils/clientStat
 
 type PaymentListProps = {
   client: Client;
+  readOnly?: boolean;
   onAddPayment: (clientId: string) => void;
   onTogglePayment: (clientId: string, paymentId: string, paid: boolean, paymentDate?: string) => void;
   onSetManualValidation: (clientId: string, paymentId: string, validate: boolean) => void;
@@ -79,7 +80,7 @@ function getTodayLocal(): string {
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 }
 
-export function PaymentList({ client, onTogglePayment, onSetManualValidation, onDeletePayment, onUpdatePaymentReason }: PaymentListProps) {
+export function PaymentList({ client, readOnly = false, onTogglePayment, onSetManualValidation, onDeletePayment, onUpdatePaymentReason }: PaymentListProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [selectedYear, setSelectedYear] = useState(() => String(new Date().getFullYear()));
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
@@ -230,6 +231,7 @@ export function PaymentList({ client, onTogglePayment, onSetManualValidation, on
                                 <button
                                   type="button"
                                   className="btn btn--secondary btn--small"
+                                  disabled={readOnly}
                                   onClick={() => {
                                     setEditingPaymentId(isEditing ? null : payment.id);
                                     setReasonDraft(payment.reason ?? '');
@@ -253,6 +255,7 @@ export function PaymentList({ client, onTogglePayment, onSetManualValidation, on
                                 <button
                                   type="button"
                                   className="btn btn--primary btn--small"
+                                  disabled={readOnly}
                                   onClick={() => {
                                     onUpdatePaymentReason(client.id, payment.id, reasonDraft.trim());
                                     setEditingPaymentId(null);
@@ -268,7 +271,7 @@ export function PaymentList({ client, onTogglePayment, onSetManualValidation, on
                                 <input
                                   type="checkbox"
                                   checked={payment.paid}
-                                  disabled={paymentIsProjection}
+                                  disabled={paymentIsProjection || readOnly}
                                   onChange={(event) => {
                                     if (event.target.checked) {
                                       setPaymentToConfirm(payment);
@@ -288,6 +291,7 @@ export function PaymentList({ client, onTogglePayment, onSetManualValidation, on
                                 <button
                                   type="button"
                                   className="btn btn--secondary btn--small"
+                                  disabled={readOnly}
                                   onClick={() => onSetManualValidation(client.id, payment.id, !payment.manuallyValidated)}
                                 >
                                   {payment.manuallyValidated ? 'Desfazer validação manual' : 'Validar manualmente'}
@@ -298,6 +302,7 @@ export function PaymentList({ client, onTogglePayment, onSetManualValidation, on
                                 <button
                                   type="button"
                                   className="btn btn--danger btn--small"
+                                  disabled={readOnly}
                                   onClick={() => onDeletePayment(client.id, payment.id)}
                                 >
                                   Excluir
@@ -342,6 +347,7 @@ export function PaymentList({ client, onTogglePayment, onSetManualValidation, on
               <button
                 type="button"
                 className="btn btn--primary"
+                disabled={readOnly}
                 onClick={() => {
                   onTogglePayment(client.id, paymentToConfirm.id, true, paymentDate);
                   setPaymentToConfirm(null);

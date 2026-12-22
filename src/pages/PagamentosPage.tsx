@@ -6,8 +6,10 @@ import { ExpensePanel } from '../components/pagamentos/ExpensePanel';
 import { ClientFilters } from '../components/clientes/ClientFilters';
 import {
   addPaymentsToClient,
+  BillingRefreshError,
   deletePaymentFromClient,
-  getClients,
+  fetchClientsFromApi,
+  getCachedClients,
   saveRecurringContract,
   updatePaymentInClient,
 } from '../services/clientService';
@@ -75,7 +77,9 @@ const buildStructureSchedule = (startDate: string, quantity: number): string[] =
 };
 
 export function PagamentosPage() {
-  const [clients, setClients] = useState<Client[]>([]);
+  const [clients, setClients] = useState<Client[]>(getCachedClients);
+  const [clientsStatus, setClientsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [filters, setFilters] = useState(defaultClientFilters);
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'pending' | 'overdue' | 'unvalidated'>('all');
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
@@ -91,23 +95,37 @@ export function PagamentosPage() {
   const [paymentReason, setPaymentReason] = useState('');
   const [monthlyPromotionalValue, setMonthlyPromotionalValue] = useState(0);
   const [monthlyFixedValue, setMonthlyFixedValue] = useState(0);
+  const [monthlyContinuationValue, setMonthlyContinuationValue] = useState(0);
   const [dueDate, setDueDate] = useState(today);
   const [monthlyContractMonth, setMonthlyContractMonth] = useState(getCurrentMonthKey());
   const [monthlyContinuation, setMonthlyContinuation] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    let requestId = 0;
     const refreshClients = async () => {
-      const nextClients = await getClients();
-      setClients(nextClients);
+      const currentRequest = ++requestId;
+      setClientsStatus('loading');
+      try {
+        const nextClients = await fetchClientsFromApi();
+        if (!active || currentRequest !== requestId) return;
+        setClients(nextClients);
+        setClientsStatus('ready');
+      } catch (error) {
+        if (!active || currentRequest !== requestId) return;
+        console.error('Não foi possível atualizar os clientes:', error);
+        setClientsStatus('error');
+      }
     };
 
-    refreshClients();
+    void refreshClients();
     window.addEventListener('nexvg-storage-update', refreshClients);
 
     return () => {
+      active = false;
       window.removeEventListener('nexvg-storage-update', refreshClients);
     };
-  }, []);
+  }, [refreshVersion]);
 
   const selectedClient = useMemo(
     () => clients.find((client) => client.id === selectedClientId) ?? null,
@@ -131,6 +149,12 @@ export function PagamentosPage() {
   const handleAddPayment = (clientId: string) => {
     setSelectedClientId(clientId);
     setPaymentMode('monthly');
+  };
+
+  const handleBillingError = (error: unknown, fallback: string) => {
+    console.error(fallback, error);
+    if (error instanceof BillingRefreshError) setClientsStatus('error');
+    alert(error instanceof Error ? error.message : fallback);
   };
 
   const handleSubmitStructure = async () => {
@@ -158,8 +182,13 @@ export function PagamentosPage() {
       paid: false,
     }));
 
-    const nextClients = await addPaymentsToClient(selectedClientId, payments);
-    setClients(nextClients);
+    try {
+      const nextClients = await addPaymentsToClient(selectedClientId, payments);
+      setClients(nextClients);
+    } catch (error) {
+      handleBillingError(error, 'Não foi possível salvar a cobrança.');
+      if (!(error instanceof BillingRefreshError)) return;
+    }
     setStructureValue(0);
     setInstallmentsQuantity(1);
     setStartDate(today);
@@ -174,34 +203,30 @@ export function PagamentosPage() {
       return;
     }
 
-    if (monthlyContinuation && dueDate.slice(0, 7) !== monthlyContractMonth) {
-      alert('A data de vencimento deve pertencer ao primeiro mês escolhido.');
-      return;
-    }
-
     try {
+      const effectiveFrom = monthlyContinuation ? dueDate.slice(0, 7) : monthlyContractMonth;
       const nextClients = await saveRecurringContract(selectedClientId, {
-        effectiveFrom: monthlyContractMonth,
-        promotionalValue: monthlyPromotionalValue,
-        fixedValue: monthlyFixedValue,
+        effectiveFrom,
+        promotionalValue: monthlyContinuation ? monthlyContinuationValue : monthlyPromotionalValue,
+        fixedValue: monthlyContinuation ? monthlyContinuationValue : monthlyFixedValue,
         dueDay: Number(dueDate.slice(-2)),
-        reason: paymentReason.trim(),
+        reason: monthlyContinuation
+          ? getClientRateForMonth(selectedClient ?? undefined, effectiveFrom)?.reason ?? ''
+          : paymentReason.trim(),
         continuation: monthlyContinuation,
       });
       setClients(nextClients);
-      setMonthlyPromotionalValue(0);
-      setMonthlyFixedValue(0);
-      setPaymentReason('');
-      setDueDate(monthlyContractMonth
-        ? getDateForMonthDay(monthlyContractMonth, Number(today.slice(-2)))
-        : today);
-      setMonthlyContractMonth(getCurrentMonthKey());
-      setMonthlyContinuation(false);
     } catch (error) {
-      console.error('Erro ao salvar contrato recorrente:', error);
-      const message = error instanceof Error ? error.message : 'Não foi possível salvar o contrato.';
-      alert(`Não foi possível salvar o contrato mensal. ${message}`);
+      handleBillingError(error, 'Não foi possível salvar o contrato mensal.');
+      if (!(error instanceof BillingRefreshError)) return;
     }
+    setMonthlyPromotionalValue(0);
+    setMonthlyFixedValue(0);
+    setMonthlyContinuationValue(0);
+    setPaymentReason('');
+    setDueDate(today);
+    setMonthlyContractMonth(getCurrentMonthKey());
+    setMonthlyContinuation(false);
   };
 
   const handleTogglePayment = async (clientId: string, paymentId: string, paid: boolean, paymentDate?: string) => {
@@ -214,9 +239,7 @@ export function PagamentosPage() {
       });
       setClients(nextClients);
     } catch (error) {
-      console.error('Erro ao atualizar pagamento:', error);
-      const message = error instanceof Error ? error.message : 'Não foi possível atualizar o pagamento.';
-      alert(message);
+      handleBillingError(error, 'Não foi possível atualizar o pagamento.');
     }
   };
 
@@ -233,9 +256,8 @@ export function PagamentosPage() {
     try {
       await deletePaymentFromClient(clientId, paymentId);
     } catch (error) {
-      console.error('Erro ao excluir pagamento:', error);
-      setClients(previousClients);
-      alert('Não foi possível excluir a mensalidade. Tente novamente.');
+      if (!(error instanceof BillingRefreshError)) setClients(previousClients);
+      handleBillingError(error, 'Não foi possível excluir a mensalidade. Tente novamente.');
     }
   };
 
@@ -244,8 +266,7 @@ export function PagamentosPage() {
       const nextClients = await updatePaymentInClient(clientId, paymentId, { manuallyValidated });
       setClients(nextClients);
     } catch (error) {
-      console.error('Erro ao alterar validação da mensalidade:', error);
-      alert(error instanceof Error ? error.message : 'Não foi possível alterar a validação da mensalidade.');
+      handleBillingError(error, 'Não foi possível alterar a validação da mensalidade.');
     }
   };
 
@@ -254,8 +275,7 @@ export function PagamentosPage() {
       const nextClients = await updatePaymentInClient(clientId, paymentId, { reason });
       setClients(nextClients);
     } catch (error) {
-      console.error('Erro ao atualizar o motivo da cobrança:', error);
-      alert('Não foi possível salvar o motivo da cobrança. Tente novamente.');
+      handleBillingError(error, 'Não foi possível salvar o motivo da cobrança. Tente novamente.');
     }
   };
 
@@ -269,6 +289,18 @@ export function PagamentosPage() {
       </div>
 
       <div className="payments-page__content">
+        {clientsStatus !== 'ready' ? (
+          <p className="manager-data-status" role="status">
+            {clientsStatus === 'loading'
+              ? 'Atualizando clientes; dados salvos podem estar desatualizados e alterações de cobranças estão desativadas.'
+              : 'Não foi possível atualizar os clientes. Dados salvos podem estar desatualizados; alterações de cobranças estão desativadas.'}
+            {clientsStatus === 'error' ? (
+              <button type="button" className="btn btn--secondary btn--small" onClick={() => setRefreshVersion((current) => current + 1)}>
+                Tentar novamente
+              </button>
+            ) : null}
+          </p>
+        ) : null}
         <div className="payments-page__hero">
           <div className="payments-page__hero-copy">
             <h2>Cobranças e pagamentos</h2>
@@ -317,6 +349,7 @@ export function PagamentosPage() {
               <PaymentList
                 key={client.id}
                 client={client}
+                readOnly={clientsStatus !== 'ready'}
                 onAddPayment={handleAddPayment}
                 onSetManualValidation={handleSetManualValidation}
                 onTogglePayment={handleTogglePayment}
@@ -324,7 +357,7 @@ export function PagamentosPage() {
                 onUpdatePaymentReason={handleUpdatePaymentReason}
               />
             ))}
-            {!filteredClients.length ? <p className="empty-state">Nenhum cliente encontrado para os filtros selecionados.</p> : null}
+            {!filteredClients.length && clientsStatus === 'ready' ? <p className="empty-state">Nenhum cliente encontrado para os filtros selecionados.</p> : null}
           </div>
         ) : null}
 
@@ -385,6 +418,7 @@ export function PagamentosPage() {
               {paymentMode === 'structure' ? (
                 <StructurePaymentForm
                   clients={clients}
+                  disabled={clientsStatus !== 'ready'}
                   selectedClientId={selectedClientId}
                   installmentValue={structureValue}
                   installmentsQuantity={installmentsQuantity}
@@ -419,6 +453,7 @@ export function PagamentosPage() {
                 <StructurePaymentForm
                   mode="resource"
                   clients={clients}
+                  disabled={clientsStatus !== 'ready'}
                   selectedClientId={selectedClientId}
                   installmentValue={structureValue}
                   installmentsQuantity={installmentsQuantity}
@@ -453,6 +488,7 @@ export function PagamentosPage() {
                 />
               ) : (
                 <MonthlyPaymentForm
+                  disabled={clientsStatus !== 'ready'}
                   clients={clients.filter(
                     (client) => client.status === 'active' && client.billingType === 'monthly' && getClientStatusKey(client) !== 'inactive',
                   )}
@@ -461,6 +497,7 @@ export function PagamentosPage() {
                   contractMonth={monthlyContractMonth}
                   promotionalValue={monthlyPromotionalValue}
                   fixedValue={monthlyFixedValue}
+                  continuationValue={monthlyContinuationValue}
                   reason={paymentReason}
                   continuation={monthlyContinuation}
                   onSelectedClientIdChange={(clientId) => {
@@ -481,7 +518,10 @@ export function PagamentosPage() {
                       setPaymentReason('');
                     }
                   }}
-                  onDueDateChange={(value) => setDueDate(value)}
+                  onDueDateChange={(value) => {
+                    setDueDate(value);
+                    if (monthlyContinuation && value) setMonthlyContractMonth(value.slice(0, 7));
+                  }}
                   onContractMonthChange={(value) => {
                     setMonthlyContractMonth(value);
                     if (!value) return;
@@ -498,8 +538,15 @@ export function PagamentosPage() {
                   }}
                   onPromotionalValueChange={(value) => setMonthlyPromotionalValue(parseMoneyInput(value))}
                   onFixedValueChange={(value) => setMonthlyFixedValue(parseMoneyInput(value))}
+                  onContinuationValueChange={(value) => setMonthlyContinuationValue(parseMoneyInput(value))}
                   onReasonChange={setPaymentReason}
-                  onContinuationChange={setMonthlyContinuation}
+                  onContinuationChange={(value) => {
+                    setMonthlyContinuation(value);
+                    if (value) {
+                      setMonthlyContinuationValue(monthlyPromotionalValue);
+                      if (dueDate) setMonthlyContractMonth(dueDate.slice(0, 7));
+                    }
+                  }}
                   onSubmit={handleSubmitMonthly}
                 />
               )}

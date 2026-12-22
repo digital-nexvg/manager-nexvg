@@ -5,6 +5,7 @@ type DashboardHeaderProps = {
   onToggleMenu?: () => void;
   isMobile?: boolean;
   mobileMenu?: React.ReactNode;
+  statusText?: string;
 };
 
 export function DashboardHeader({
@@ -14,6 +15,7 @@ export function DashboardHeader({
   onToggleMenu,
   isMobile = false,
   mobileMenu,
+  statusText = 'Atualizado agora',
 }: DashboardHeaderProps) {
   const logo = logoSrc ? (
     <img src={logoSrc} alt={title} className="dashboard-header__logo" />
@@ -33,8 +35,8 @@ export function DashboardHeader({
 
   const status = (
     <div className="dashboard-header__status">
-      <span className="dashboard-header__dot" aria-hidden="true" />
-      Atualizado agora
+      {statusText === 'Atualizado agora' ? <span className="dashboard-header__dot" aria-hidden="true" /> : null}
+      {statusText}
     </div>
   );
 

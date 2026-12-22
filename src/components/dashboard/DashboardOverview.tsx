@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { DashboardMetric } from '../../types';
 import { DashboardCard } from './DashboardCard';
 import { DashboardGrid } from './DashboardGrid';
@@ -6,6 +6,7 @@ import { DashboardHeader } from './DashboardHeader';
 import { DashboardMetricModal } from './DashboardMetricModal';
 import { FinancialOverview } from './FinancialOverview';
 import { getDashboardSections } from '../../services/dashboardService';
+import { useCachedDashboardData } from '../../hooks/useCachedDashboardData';
 
 function getMonthTitle(date: Date): string {
   return `Mês ${date.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}`;
@@ -18,43 +19,13 @@ type DashboardOverviewProps = {
 };
 
 export function DashboardOverview({ onToggleMenu, isMobile = false, mobileMenu }: DashboardOverviewProps) {
-  const [refreshKey] = useState(0);
-  const [sections, setSections] = useState<Awaited<ReturnType<typeof getDashboardSections>>>([]);
+  const { data: cachedSections, status, retry } = useCachedDashboardData('nexvg-dashboard-sections-v1', getDashboardSections);
   const [selectedMetric, setSelectedMetric] = useState<{ sectionTitle: string; metric: DashboardMetric } | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string>(getMonthTitle(new Date()));
   const [viewMode, setViewMode] = useState<'mensal' | 'geral'>('mensal');
 
-  useEffect(() => {
-    const refresh = async () => {
-      try {
-        const nextSections = await getDashboardSections();
-        setSections(nextSections);
-      } catch (error) {
-        console.warn('Falha ao carregar o dashboard:', error);
-        setSections([
-          {
-            title: 'Resumo geral',
-            metrics: [
-              { title: 'Clientes Ativos', value: 0, subtitle: 'Sem dados disponíveis', tone: 'neutral', icon: '✓' },
-              { title: 'Clientes Inativos', value: 0, subtitle: 'Sem dados disponíveis', tone: 'neutral', icon: '•' },
-            ],
-          },
-        ]);
-      }
-    };
-
-    refresh();
-    window.addEventListener('nexvg-storage-update', refresh);
-    window.addEventListener('nexvg-expenses-update', refresh);
-
-    return () => {
-      window.removeEventListener('nexvg-storage-update', refresh);
-      window.removeEventListener('nexvg-expenses-update', refresh);
-    };
-  }, [refreshKey]);
-
-  const monthSections = useMemo(() => sections.filter((section) => section.title.startsWith('Mês ')), [sections]);
-  const currentMonthTitle = useMemo(() => getMonthTitle(new Date()), [refreshKey]);
+  const monthSections = useMemo(() => (cachedSections ?? []).filter((section) => section.title.startsWith('Mês ')), [cachedSections]);
+  const currentMonthTitle = getMonthTitle(new Date());
   const currentMonthIndex = useMemo(() => {
     const index = monthSections.findIndex((section) => section.title === currentMonthTitle);
     return index >= 0 ? index : 0;
@@ -64,7 +35,7 @@ export function DashboardOverview({ onToggleMenu, isMobile = false, mobileMenu }
   const selectedIndex = monthSections.findIndex((section) => section.title === selectedSection?.title);
 
   return (
-    <section className="dashboard-shell" id="dashboard" key={refreshKey}>
+    <section className="dashboard-shell" id="dashboard">
       <DashboardHeader
         title="NEXVG Manager"
         subtitle="Resumo financeiro e operacional em um só lugar."
@@ -72,7 +43,17 @@ export function DashboardOverview({ onToggleMenu, isMobile = false, mobileMenu }
         onToggleMenu={onToggleMenu}
         isMobile={isMobile}
         mobileMenu={mobileMenu}
+        statusText={viewMode === 'geral' ? 'Visão geral' : status === 'ready' ? 'Atualizado agora' : status === 'loading' ? 'Atualizando...' : 'Atualização indisponível'}
       />
+
+      {viewMode === 'mensal' && status !== 'ready' ? (
+        <p className="manager-data-status" role="status">
+          {status === 'loading'
+            ? cachedSections ? 'Atualizando dados salvos; os valores podem estar desatualizados.' : 'Carregando dados...'
+            : cachedSections ? 'Não foi possível atualizar. Exibindo dados salvos que podem estar desatualizados.' : 'Não foi possível carregar os dados.'}
+          {status === 'error' ? <button type="button" className="btn btn--secondary btn--small" onClick={retry}>Tentar novamente</button> : null}
+        </p>
+      ) : null}
 
       <div className="dashboard-view-toggle" role="tablist" aria-label="Alternar visão do dashboard">
         <button

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { formatCurrency, getOverviewFinancialData } from '../../services/dashboardService';
 import type { OverviewFinancialData } from '../../services/dashboardService';
 import { FinancialLineChart } from './FinancialLineChart';
 import type { FinancialLineChartSeries } from './FinancialLineChart';
+import { useCachedDashboardData } from '../../hooks/useCachedDashboardData';
 
 const SERIES_CONFIG = [
   { key: 'faturamento', label: 'Faturamento', color: '#4f8cff' },
@@ -52,31 +53,11 @@ function formatPercent(value: number | null): string {
 }
 
 export function FinancialOverview() {
-  const [data, setData] = useState<OverviewFinancialData>(EMPTY_DATA);
+  const { data: cachedData, status, retry } = useCachedDashboardData('nexvg-financial-overview-v1', getOverviewFinancialData);
+  const data = cachedData ?? EMPTY_DATA;
   const [visibleKeys, setVisibleKeys] = useState<Set<SeriesKey>>(
     () => new Set(SERIES_CONFIG.map((item) => item.key)),
   );
-
-  useEffect(() => {
-    const refresh = async () => {
-      try {
-        const nextData = await getOverviewFinancialData();
-        setData(nextData);
-      } catch (error) {
-        console.warn('Falha ao carregar a Visão Geral:', error);
-        setData(EMPTY_DATA);
-      }
-    };
-
-    refresh();
-    window.addEventListener('nexvg-storage-update', refresh);
-    window.addEventListener('nexvg-expenses-update', refresh);
-
-    return () => {
-      window.removeEventListener('nexvg-storage-update', refresh);
-      window.removeEventListener('nexvg-expenses-update', refresh);
-    };
-  }, []);
 
   const labels = useMemo(() => data.points.map((point) => point.shortLabel), [data.points]);
   const chartSeries: FinancialLineChartSeries[] = useMemo(
@@ -107,6 +88,16 @@ export function FinancialOverview() {
 
   return (
     <div className="financial-overview">
+      {status !== 'ready' ? (
+        <p className="manager-data-status" role="status">
+          {status === 'loading'
+            ? cachedData ? 'Atualizando dados salvos; os valores podem estar desatualizados.' : 'Carregando dados...'
+            : cachedData ? 'Não foi possível atualizar. Exibindo dados salvos que podem estar desatualizados.' : 'Não foi possível carregar os dados.'}
+          {status === 'error' ? <button type="button" className="btn btn--secondary btn--small" onClick={retry}>Tentar novamente</button> : null}
+        </p>
+      ) : null}
+      {cachedData ? (
+      <>
       <div className="financial-overview__cards">
         <div className="financial-overview__card financial-overview__card--positive">
           <span className="financial-overview__card-label">Faturamento acumulado</span>
@@ -225,6 +216,8 @@ export function FinancialOverview() {
           </div>
         </div>
       </div>
+      </>
+      ) : null}
     </div>
   );
 }

@@ -2133,6 +2133,11 @@
   gap: 0;
 }
 
+.monthly-payment-form__table--continuation .monthly-payment-form__table-head,
+.monthly-payment-form__table--continuation .monthly-payment-form__table-body {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .structure-payment-form__table-cell,
 .monthly-payment-form__table-cell {
   display: flex;
@@ -2167,6 +2172,10 @@
 
   .structure-payment-form__table-body,
   .monthly-payment-form__table-body {
+    grid-template-columns: 1fr;
+  }
+
+  .monthly-payment-form__table--continuation .monthly-payment-form__table-body {
     grid-template-columns: 1fr;
   }
 

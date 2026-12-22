@@ -179,9 +179,10 @@ async function ensureMonthlyPayment(
 async function reconcileRecurringContractsInTransaction(
   transaction: Prisma.TransactionClient,
   currentMonth: string,
+  clientId?: string,
 ): Promise<void> {
   const contracts = await transaction.recurringContract.findMany({
-    where: { status: 'active', requiresReview: false },
+    where: { status: 'active', requiresReview: false, ...(clientId ? { clientId } : {}) },
     include: {
       client: { include: { journeySteps: true } },
       payments: {
@@ -265,7 +266,7 @@ async function reconcileRecurringContractsInTransaction(
   }
 
   const legacyMonthlyPayments = await transaction.payment.findMany({
-    where: { recurringContractId: null, description: 'Mensalidade' },
+    where: { recurringContractId: null, description: 'Mensalidade', ...(clientId ? { clientId } : {}) },
     include: { client: { include: { journeySteps: true } } },
     orderBy: { month: 'asc' },
   });
@@ -596,7 +597,7 @@ export async function updateRecurringPayment(
 
     if (!paymentMonth || payment.description !== 'Mensalidade') {
       if (payment.description.startsWith('Cobrança da estrutura')) {
-        await reconcileRecurringContractsInTransaction(transaction, currentMonth);
+        await reconcileRecurringContractsInTransaction(transaction, currentMonth, clientId);
       }
       return updated;
     }
@@ -636,7 +637,7 @@ export async function updateRecurringPayment(
       }
     }
 
-    await reconcileRecurringContractsInTransaction(transaction, currentMonth);
+    await reconcileRecurringContractsInTransaction(transaction, currentMonth, clientId);
     return updated;
   });
 }

@@ -1,6 +1,6 @@
 import type { DashboardMetric, DashboardSection, Expense, Payment } from '../types';
 import { formatDate, parseDateOnly } from '../utils/formatters';
-import { getClients } from './clientService';
+import { fetchClientsFromApi } from './clientService';
 import { getExpenses } from './expenseService';
 import { getClientStatusKey } from '../utils/clientStatus';
 
@@ -393,7 +393,7 @@ function buildMonthMetrics(
 }
 
 export async function getDashboardSections(): Promise<DashboardSection[]> {
-  const [clients, expenses] = await Promise.all([getClients(), getExpenses()]);
+  const [clients, expenses] = await Promise.all([fetchClientsFromApi(), getExpenses()]);
   const payments = clients.flatMap((client) =>
     client.payments.map((payment) => ({ ...payment, clientId: client.id, clientName: client.companyName })),
   );
@@ -495,7 +495,7 @@ function sumPoints(list: MonthlyFinancialPoint[], key: (typeof FINANCIAL_TOTAL_K
 
 // Consolida os mesmos dados/regras da visão mensal (computeMonthFinancials) para alimentar a Visão Geral, sem duplicar lógica financeira.
 export async function getOverviewFinancialData(): Promise<OverviewFinancialData> {
-  const [clients, expenses] = await Promise.all([getClients(), getExpenses()]);
+  const [clients, expenses] = await Promise.all([fetchClientsFromApi(), getExpenses()]);
   const payments = clients.flatMap((client) =>
     client.payments.map((payment) => ({ ...payment, clientId: client.id, clientName: client.companyName })),
   );

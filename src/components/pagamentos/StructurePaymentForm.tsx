@@ -10,6 +10,7 @@ type StructurePaymentFormProps = {
   scheduleDates: string[];
   resourceName?: string;
   reason: string;
+  disabled?: boolean;
   onResourceNameChange?: (value: string) => void;
   onReasonChange: (value: string) => void;
   onSelectedClientIdChange: (clientId: string) => void;
@@ -31,6 +32,7 @@ export function StructurePaymentForm({
   scheduleDates,
   resourceName = '',
   reason,
+  disabled = false,
   onResourceNameChange,
   onReasonChange,
   onSelectedClientIdChange,
@@ -49,7 +51,7 @@ export function StructurePaymentForm({
       className="structure-payment-form"
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit();
+        if (!disabled) onSubmit();
       }}
     >
       <div
@@ -157,7 +159,7 @@ export function StructurePaymentForm({
       </div>
 
       <div className="structure-payment-form__actions">
-        <button type="submit" className="btn btn--primary">
+        <button type="submit" className="btn btn--primary" disabled={disabled}>
           {isResource ? 'Salvar recurso' : 'Salvar cobrança da estrutura'}
         </button>
       </div>

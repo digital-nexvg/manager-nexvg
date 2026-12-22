@@ -5,8 +5,9 @@ import { api } from './api';
 import { notifyStorageUpdate, readStorage, writeStorage, writeStorageSilently } from './storage';
 
 const CLIENTS_STORAGE_KEY = 'nexvg-clients';
+let latestClientRequest = 0;
 
-function readStoredClients(): Client[] {
+export function getCachedClients(): Client[] {
   const storedClients = readStorage<Client[]>(CLIENTS_STORAGE_KEY, []);
   return Array.isArray(storedClients) ? storedClients.map(normalizeClient) : [];
 }
@@ -20,10 +21,20 @@ function cacheClients(clients: Client[]): void {
   writeStorageSilently(CLIENTS_STORAGE_KEY, clients.map(normalizeClient));
 }
 
-async function fetchClientsFromApi(): Promise<Client[]> {
+export async function fetchClientsFromApi(): Promise<Client[]> {
+  const requestId = ++latestClientRequest;
   const clients = await api.get<Client[]>('/api/clients');
-  const normalized = (Array.isArray(clients) ? clients : []).map(normalizeClient);
-  cacheClients(normalized);
+  if (!Array.isArray(clients)) {
+    throw new Error('Resposta inválida ao carregar clientes.');
+  }
+  const normalized = clients.map(normalizeClient);
+  if (requestId === latestClientRequest) {
+    try {
+      cacheClients(normalized);
+    } catch (error) {
+      console.warn('Não foi possível salvar o cache de clientes:', error);
+    }
+  }
   return normalized;
 }
 
@@ -74,7 +85,7 @@ function normalizeClient(client: Partial<Client> & { id?: string }): Client {
 }
 
 export async function getClients(): Promise<Client[]> {
-  const storedClients = readStoredClients();
+  const storedClients = getCachedClients();
 
   try {
     return await fetchClientsFromApi();
@@ -125,7 +136,7 @@ export async function createClient(client: Client): Promise<Client> {
     return refreshedClients.find((item) => item.id === created?.id) ?? { ...normalized, id: created?.id ?? normalized.id };
   } catch {
     const nextClient = { ...normalized, id: created?.id ?? normalized.id };
-    const nextClients = [...readStoredClients(), nextClient];
+    const nextClients = [...getCachedClients(), nextClient];
     persistClients(nextClients);
     notifyStorageUpdate();
     return nextClient;
@@ -165,7 +176,7 @@ export async function updateClient(client: Client): Promise<Client> {
     notifyStorageUpdate();
     return refreshedClients.find((item) => item.id === normalized.id) ?? normalized;
   } catch {
-    const nextClients = readStoredClients().map((storedClient) => (storedClient.id === normalized.id ? normalized : storedClient));
+    const nextClients = getCachedClients().map((storedClient) => (storedClient.id === normalized.id ? normalized : storedClient));
     persistClients(nextClients);
     notifyStorageUpdate();
     return normalized;
@@ -177,7 +188,7 @@ export async function deleteClient(id: string): Promise<void> {
   try {
     await fetchClientsFromApi();
   } catch {
-    const nextClients = readStoredClients().filter((client) => client.id !== id);
+    const nextClients = getCachedClients().filter((client) => client.id !== id);
     persistClients(nextClients);
   }
   notifyStorageUpdate();
@@ -187,40 +198,35 @@ export async function addPaymentToClient(clientId: string, payment: Payment): Pr
   return addPaymentsToClient(clientId, [payment]);
 }
 
-export async function addPaymentsToClient(clientId: string, payments: Payment[]): Promise<Client[]> {
-  const clients = await getClients();
-  const targetClient = clients.find((client) => client.id === clientId);
-
-  if (!targetClient) {
-    return clients;
+export class BillingRefreshError extends Error {
+  constructor() {
+    super('A alteração foi salva, mas não foi possível atualizar os dados. Tente atualizar antes de continuar.');
+    this.name = 'BillingRefreshError';
   }
+}
 
+async function refreshAfterBillingChange(): Promise<Client[]> {
+  try {
+    return await fetchClientsFromApi();
+  } catch (error) {
+    console.error('Falha ao atualizar clientes após alteração financeira:', error);
+    throw new BillingRefreshError();
+  }
+}
+
+export async function addPaymentsToClient(clientId: string, payments: Payment[]): Promise<Client[]> {
   await api.post(`/api/clients/${clientId}/payments`, payments);
-  return getClients();
+  return refreshAfterBillingChange();
 }
 
 export async function updatePaymentInClient(clientId: string, paymentId: string, changes: Partial<Payment>): Promise<Client[]> {
-  const clients = await getClients();
-  const targetClient = clients.find((client) => client.id === clientId);
-
-  if (!targetClient) {
-    return clients;
-  }
-
   await api.patch(`/api/clients/${clientId}/payments/${paymentId}`, changes);
-  return getClients();
+  return refreshAfterBillingChange();
 }
 
 export async function deletePaymentFromClient(clientId: string, paymentId: string): Promise<Client[]> {
-  const clients = await getClients();
-  const targetClient = clients.find((client) => client.id === clientId);
-
-  if (!targetClient) {
-    return clients;
-  }
-
   await api.delete(`/api/clients/${clientId}/payments/${paymentId}`);
-  return getClients();
+  return refreshAfterBillingChange();
 }
 
 export async function saveRecurringContract(
@@ -235,5 +241,5 @@ export async function saveRecurringContract(
   },
 ): Promise<Client[]> {
   await api.post(`/api/clients/${clientId}/recurring-contract`, contract);
-  return getClients();
+  return refreshAfterBillingChange();
 }

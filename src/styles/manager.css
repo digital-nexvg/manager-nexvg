@@ -3,6 +3,20 @@
   gap: 12px;
 }
 
+.manager-data-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(245, 166, 35, .35);
+  border-radius: 10px;
+  background: rgba(245, 166, 35, .1);
+  color: #fcd98a;
+  font-size: .85rem;
+}
+
 .payment-list__years {
   display: grid;
   gap: 10px;

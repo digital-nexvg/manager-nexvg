@@ -68,6 +68,8 @@ test('paying the first month generates the rolling forecast and validates only t
     description: 'Mensalidade', dueDate: new Date(`${month}-10T00:00:00Z`),
     paid: false, forecastStatus: 'initial', promotionalValue: 80, fixedValue: 100, value: 80,
   }];
+  const contractScopes: Array<string | undefined> = [];
+  const legacyScopes: Array<string | undefined> = [];
   const transaction = {
     payment: {
       findFirst: async (args: { where: { id?: string; month?: string; paid?: boolean } }) => {
@@ -78,7 +80,10 @@ test('paying the first month generates the rolling forecast and validates only t
       },
       findUnique: async (args: { where: { recurringContractId_month: { month: string } } }) =>
         payments.find((payment) => payment.month === args.where.recurringContractId_month.month) ?? null,
-      findMany: async () => [],
+      findMany: async (args: { where: { clientId?: string } }) => {
+        legacyScopes.push(args.where.clientId);
+        return [];
+      },
       update: async (args: { where: { id: string }; data: Partial<MockPayment> }) => {
         const found = payments.find((payment) => payment.id === args.where.id);
         assert.ok(found);
@@ -98,13 +103,18 @@ test('paying the first month generates the rolling forecast and validates only t
       },
     },
     recurringContract: {
-      findMany: async () => contract.status === 'active' ? [{ ...contract, payments: [...payments] }] : [],
+      findMany: async (args: { where: { clientId?: string } }) => {
+        contractScopes.push(args.where.clientId);
+        return contract.status === 'active' ? [{ ...contract, payments: [...payments] }] : [];
+      },
     },
   };
   const originalTransaction = Reflect.get(prisma, '$transaction');
   Reflect.set(prisma, '$transaction', async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction));
   try {
     await updateRecurringPayment('client', 'first', true, `${month}-10`);
+    assert.deepEqual(contractScopes, ['client']);
+    assert.deepEqual(legacyScopes, ['client']);
     assert.equal(payments.length, 7);
     assert.equal(payments[0].paid, true);
     assert.equal(payments[1].month, getNextCompetence(month));
@@ -114,6 +124,8 @@ test('paying the first month generates the rolling forecast and validates only t
     await assert.rejects(updateRecurringPayment('client', payments[2].id, true), /não validada/);
     await setManualPaymentValidation('client', payments[2].id, true);
     await reconcileRecurringContracts();
+    assert.equal(contractScopes[contractScopes.length - 1], undefined);
+    assert.equal(legacyScopes[legacyScopes.length - 1], undefined);
     assert.equal(payments[2].forecastStatus, 'validated');
     assert.equal(payments[2].manuallyValidated, true);
     await updateRecurringPayment('client', payments[2].id, true, `${month}-10`);
